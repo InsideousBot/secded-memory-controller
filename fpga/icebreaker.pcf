@@ -1,0 +1,7 @@
+# iCEBreaker v1.0 pins used by top.sv. Names and numbers copied from the official
+# icebreaker.pcf: https://codeberg.org/icebreaker-fpga/icebreaker-verilog-examples/src/branch/main/icebreaker/icebreaker.pcf
+set_io CLK    35   # 12 MHz oscillator
+set_io BTN_N  10   # user button, active low
+set_io LEDR_N 11   # on-board red LED, active low
+set_io LEDG_N 37   # on-board green LED, active low
+set_io LED1   26   # LED1 on the snap-off PMOD2 section, active high

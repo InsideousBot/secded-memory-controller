@@ -1,6 +1,7 @@
 // ECC memory controller: SECDED-protected memory with correct-and-writeback.
 // Protocol: hold req (and we/addr/wdata) until ack pulses for one cycle.
-module ecc_mem_ctrl #(parameter int DATA_W = 32, parameter int ADDR_W = 4) (
+module ecc_mem_ctrl #(parameter int DATA_W = 32, parameter int ADDR_W = 4,
+                      parameter bit INJECT = 0) (
   input  logic              clk,
   input  logic              rst_n,
   input  logic              req,
@@ -8,6 +9,7 @@ module ecc_mem_ctrl #(parameter int DATA_W = 32, parameter int ADDR_W = 4) (
   input  logic [ADDR_W-1:0] addr,
   input  logic [DATA_W-1:0] wdata,
   input  logic              fault_clr,
+  input  logic [DATA_W+ecc_pkg::parity_bits(DATA_W):0] inject = '0,  // test hook: XORed into memory writes when INJECT=1
   output logic              ack,
   output logic [DATA_W-1:0] rdata,
   output logic              err_single,  // pulses with ack: corrected
@@ -36,7 +38,7 @@ module ecc_mem_ctrl #(parameter int DATA_W = 32, parameter int ADDR_W = 4) (
 
   wire              mem_we   = (state == IDLE && req && we) || state == WRITEBACK;
   wire [ADDR_W-1:0] mem_addr = (state == WRITEBACK) ? rd_addr : addr;
-  always_ff @(posedge clk) if (mem_we) mem[mem_addr] <= {enc_ovr, enc_par, enc_in};
+  always_ff @(posedge clk) if (mem_we) mem[mem_addr] <= {enc_ovr, enc_par, enc_in} ^ (INJECT ? inject : '0);
 
   always_ff @(posedge clk)
     if (!rst_n) begin

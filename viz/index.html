@@ -1,0 +1,336 @@
+<title>SECDED Memory Controller</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a datasheet. One column of sections, each a labelled figure. Mono for anything the hardware sees. */
+:root {
+  --bg: #f7f6f2; --fg: #1d1f24; --muted: #5d6270; --line: #d6d4cc; --panel: #ffffff;
+  --accent: #0f6e8c; --data: #cfe6ee; --par: #f5dcb3; --ovr: #e2cfee;
+  --good: #1f7a45; --warn: #a86a00; --bad: #b3261e; --flip: #ffb4ab;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15171c; --fg: #e8e6e0; --muted: #a0a5b1; --line: #343842; --panel: #1e2128;
+  --accent: #5fb6d3; --data: #1f3a45; --par: #4a3a1c; --ovr: #3b2a4a;
+  --good: #5dc98a; --warn: #e0a640; --bad: #ff7b70; --flip: #7a2a24; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15171c; --fg: #e8e6e0; --muted: #a0a5b1; --line: #343842; --panel: #1e2128;
+  --accent: #5fb6d3; --data: #1f3a45; --par: #4a3a1c; --ovr: #3b2a4a;
+  --good: #5dc98a; --warn: #e0a640; --bad: #ff7b70; --flip: #7a2a24; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 16px/1.5 var(--sans);
+  padding-block: 32px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 960px; margin: 0 auto; display: grid; gap: 48px; }
+h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+h2 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.sub { color: var(--muted); max-width: 65ch; margin: 8px 0 0; }
+p { max-width: 65ch; margin: 0; }
+section { display: grid; gap: 16px; }
+figure { margin: 0; background: var(--panel); border: 1px solid var(--line); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+figcaption { color: var(--muted); font-size: 14px; }
+img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.row { display: flex; flex-wrap: wrap; gap: 16px; }
+.row > * { flex: 1 1 280px; min-width: 0; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 15px; }
+td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+td:last-child, th:last-child { text-align: right; font-family: var(--mono); font-size: 14px; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+.scroll { overflow-x: auto; }
+svg text { font-family: var(--mono); font-size: 12px; fill: var(--fg); }
+svg .lbl { fill: var(--muted); }
+svg .box { fill: var(--panel); stroke: var(--fg); stroke-width: 1.2; }
+svg .wire { stroke: var(--fg); stroke-width: 1.2; fill: none; }
+svg .wave { stroke: var(--accent); stroke-width: 1.6; fill: none; }
+svg .acc { fill: var(--accent); }
+
+/* interactive word */
+.bits { display: flex; flex-wrap: wrap; gap: 3px; }
+.bit { width: 30px; height: 44px; border: 1px solid var(--line); display: grid; place-items: center; align-content: center; gap: 2px;
+  font: 500 13px var(--mono); cursor: pointer; background: var(--data); user-select: none; border-radius: 2px; }
+.bit small { font-size: 9px; color: var(--muted); font-weight: 400; }
+.bit.par { background: var(--par); } .bit.ovr { background: var(--ovr); }
+.bit.flip { outline: 2px solid var(--bad); background: var(--flip); }
+.bit:focus-visible { outline: 2px solid var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input[type=text] { font: 500 15px var(--mono); padding: 6px 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 12ch; border-radius: 2px; }
+button { font: 500 14px var(--sans); padding: 6px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; border-radius: 2px; }
+button:hover { border-color: var(--accent); } button:focus-visible { outline: 2px solid var(--accent); }
+.verdict { padding: 12px 14px; border-left: 4px solid var(--good); background: var(--bg); display: grid; gap: 4px; }
+.verdict.single { border-color: var(--warn); } .verdict.double { border-color: var(--bad); }
+.verdict strong { font-weight: 600; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border: 1px solid var(--line); margin-right: 6px; vertical-align: -1px; }
+.legend .d::before { background: var(--data); } .legend .p::before { background: var(--par); } .legend .o::before { background: var(--ovr); } .legend .f::before { background: var(--flip); outline: 1px solid var(--bad); }
+@media (prefers-reduced-motion: no-preference) { .bit { transition: background .15s; } }
+.osd { width: 100%; aspect-ratio: 1; max-width: 100%; background: #101216; border: 1px solid var(--line); touch-action: none; }
+.view[aria-pressed="true"], .sch[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.schframe { overflow: auto; max-height: 70vh; border: 1px solid var(--line); background: #fff; }
+.schframe img { max-width: none; width: calc(var(--w, 11120px) * var(--z, 0.4)); height: auto; image-rendering: auto; display: block; }
+input[type=range] { accent-color: var(--accent); width: 140px; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.0/openseadragon.min.js"></script>
+
+<main>
+  <header>
+    <div class="eyebrow">ecc_mem_ctrl · sky130A · 32 data + 6 check + 1 parity</div>
+    <h1>SECDED Memory Controller</h1>
+    <p class="sub">A 32-bit Hamming(39,32) ECC memory block for CubeSat avionics: corrects any single flipped bit on read and scrubs it back, detects any double flip. Below is the fabricated-ready layout, the architecture, a live model of the decoder you can poke, and the signoff numbers.</p>
+  </header>
+
+  <section>
+    <div><div class="eyebrow">Figure 1</div><h2>The die</h2></div>
+    <div class="row">
+      <figure>
+        <div class="controls" role="group" aria-label="Choose a view">
+          <button type="button" class="view" data-src="die.png" data-w="267 µm" aria-pressed="true">Whole die</button>
+          <button type="button" class="view" data-src="zoom_rows.png" data-w="40 µm">Cell rows</button>
+          <button type="button" class="view" data-src="zoom_cells.png" data-w="10 µm">Transistors</button>
+          <span id="scale" class="mono" style="color:var(--muted);font-size:13px"></span>
+        </div>
+        <div id="osd" class="osd" aria-label="Zoomable layout render; drag to pan, scroll or pinch to zoom"></div>
+        <figcaption>KLayout renders of the final GDS with the sky130 layer colours. Drag to pan, scroll or pinch to zoom. Green is diffusion, red is polysilicon gates, the blue-purple squares are contacts and vias, magenta and cyan are metal 1 to 3, and the two wide yellow bands on the die are power straps. 267 × 277 µm core, 4,280 standard cells at 71 % utilisation.</figcaption>
+      </figure>
+      <figure style="align-content:start">
+        <table>
+          <tr><th>Die area</th><td>73,966 µm²</td></tr>
+          <tr><th>Standard cells</th><td>4,280</td></tr>
+          <tr><th>Memory flops (16 × 39)</th><td>624</td></tr>
+          <tr><th>Clock</th><td>50 MHz</td></tr>
+          <tr><th>Setup slack, slow corner</th><td>+1.41 ns</td></tr>
+          <tr><th>Setup slack, typical</th><td>+10.16 ns</td></tr>
+          <tr><th>Hold slack</th><td>+0.12 ns</td></tr>
+          <tr><th>Power (vectorless)</th><td>13.1 mW</td></tr>
+          <tr><th>DRC / LVS</th><td>clean</td></tr>
+          <tr><th>Fmax, slow corner</th><td>≈ 80 MHz</td></tr>
+        </table>
+        <figcaption>LibreLane 3.0.17 signoff: Yosys, OpenROAD, OpenSTA across nine PVT corners, Magic and KLayout DRC, Netgen LVS. Full report in <code>docs/PPA.md</code>. The GDS itself is <code>viz/ecc_mem_ctrl.gds</code> (5.8 MB): open it in <a href="https://www.klayout.de/build.html">KLayout</a> for every layer and net, or drop it on <a href="https://gds-viewer.tinytapeout.com/">Tiny Tapeout's 3D GDS viewer</a>.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div><div class="eyebrow">Figure 2</div><h2>Architecture</h2><p class="sub">Three blocks and one state machine. The encoder is instantiated twice: once on the write path and once inside the decoder to recompute check bits.</p></div>
+    <figure class="scroll">
+      <svg viewBox="0 0 900 330" width="900" height="330" role="img" aria-label="Block diagram: host port into controller FSM, encoder into 16 by 39 memory, memory into decoder, decoder back to encoder for writeback and out to rdata and flags">
+        <!-- host port -->
+        <text x="20" y="40" class="lbl">host port</text>
+        <text x="20" y="62">req we addr[3:0]</text>
+        <text x="20" y="80">wdata[31:0]</text>
+        <text x="20" y="98">fault_clr</text>
+        <line x1="150" y1="70" x2="200" y2="70" class="wire"/><polygon points="200,66 208,70 200,74" class="acc"/>
+        <!-- FSM -->
+        <rect x="210" y="20" width="170" height="110" class="box"/>
+        <text x="225" y="42" font-weight="500">controller FSM</text>
+        <text x="225" y="66">IDLE → CHECK</text>
+        <text x="225" y="84">CHECK → WRITEBACK</text>
+        <text x="225" y="102">ack · err · fault</text>
+        <text x="225" y="120" class="lbl">75 flops</text>
+        <!-- encoder -->
+        <rect x="210" y="190" width="170" height="70" class="box"/>
+        <text x="225" y="214" font-weight="500">ecc_enc</text>
+        <text x="225" y="234">6 check bits + parity</text>
+        <text x="225" y="252" class="lbl">83 XOR</text>
+        <line x1="295" y1="130" x2="295" y2="190" class="wire"/><polygon points="291,182 295,190 299,182" class="acc"/>
+        <text x="302" y="165">wdata | corrected</text>
+        <!-- memory -->
+        <rect x="440" y="150" width="180" height="150" class="box"/>
+        <text x="455" y="174" font-weight="500">memory 16 × 39</text>
+        <text x="455" y="194">{ovr, par[5:0], data[31:0]}</text>
+        <text x="455" y="214" class="lbl">624 flops</text>
+        <text x="455" y="234" class="lbl">+ 16:1 read mux</text>
+        <text x="455" y="290" class="lbl">87 % of the area</text>
+        <line x1="380" y1="225" x2="440" y2="225" class="wire"/><polygon points="432,221 440,225 432,229" class="acc"/>
+        <text x="388" y="217" class="lbl">39</text>
+        <line x1="380" y1="75" x2="530" y2="75" class="wire"/><line x1="530" y1="75" x2="530" y2="150" class="wire"/><polygon points="526,142 530,150 534,142" class="acc"/>
+        <text x="400" y="68" class="lbl">we · addr</text>
+        <!-- decoder -->
+        <rect x="680" y="150" width="190" height="110" class="box"/>
+        <text x="695" y="174" font-weight="500">ecc_dec</text>
+        <text x="695" y="194">syndrome · correct</text>
+        <text x="695" y="212">single / double</text>
+        <text x="695" y="232" class="lbl">80 XOR · 60 AND</text>
+        <text x="695" y="250" class="lbl">critical path</text>
+        <line x1="620" y1="200" x2="680" y2="200" class="wire"/><polygon points="672,196 680,200 672,204" class="acc"/>
+        <text x="630" y="192" class="lbl">rd_word</text>
+        <!-- writeback loop -->
+        <path d="M775 260 V315 H295 V260" class="wire"/><polygon points="291,268 295,260 299,268" class="acc"/>
+        <text x="500" y="310" class="lbl">corrected data re-encoded and written back (WRITEBACK)</text>
+        <!-- outputs -->
+        <line x1="870" y1="180" x2="895" y2="180" class="wire"/><text x="820" y="40" class="lbl">outputs</text>
+        <text x="760" y="62">ack</text><text x="760" y="80">rdata[31:0]</text><text x="760" y="98">err_single err_double</text><text x="760" y="116">fault (sticky)</text>
+        <line x1="775" y1="150" x2="775" y2="125" class="wire"/><polygon points="771,133 775,125 779,133" class="acc"/>
+      </svg>
+      <figcaption>Read: one cycle to fetch, one to decode and acknowledge, a third only if a single-bit error needs writing back. Memory contents survive reset; the FSM and flags do not.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div><div class="eyebrow">Figure 2b</div><h2>Gate-level schematics</h2><p class="sub">What a schematic editor would show: the RTL elaborated by Yosys into gates, muxes and registers, drawn by Graphviz. Pick a block, zoom with the slider, scroll inside the frame.</p></div>
+    <figure>
+      <div class="controls" role="group" aria-label="Choose a schematic">
+        <button type="button" class="sch" data-src="sch_enc.svg" aria-pressed="true">ecc_enc</button>
+        <button type="button" class="sch" data-src="sch_dec.svg">ecc_dec</button>
+        <button type="button" class="sch" data-src="sch_top.svg">ecc_mem_ctrl</button>
+        <label for="schzoom" style="margin-left:auto">zoom</label>
+        <input id="schzoom" type="range" min="10" max="200" value="40" aria-label="Schematic zoom percent">
+        <span id="schpct" class="mono" style="color:var(--muted);font-size:13px">40 %</span>
+      </div>
+      <div class="schframe"><img id="schimg" src="sch_enc.svg" alt="Gate-level schematic of the ECC encoder: 32 data inputs fanning into XOR trees that produce six check bits and the overall parity"></div>
+      <figcaption>Encoder: six XOR trees over the data bits, one per check bit, plus the overall parity. Decoder: the same encoder recomputing check bits, XORed against the stored ones to form the syndrome, then 32 comparators each flipping one data bit. Controller: the FSM, the 16-word register file with its read mux, and the two ECC blocks as boxes. Source: <code>yosys show</code> on <code>proc; opt</code> output, in <code>viz/sch_*.svg</code>.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div><div class="eyebrow">Figure 3</div><h2>Poke the decoder</h2><p class="sub">This is the same Hamming code the chip stores, computed in your browser from the same bit positions as <code>ecc_pkg::data_pos</code>. Click bits to flip them in the stored word, then watch what the controller would report on the next read.</p></div>
+    <figure>
+      <div class="controls">
+        <label for="data">data (hex)</label>
+        <input id="data" type="text" value="DEADBEEF" maxlength="8" spellcheck="false" autocomplete="off">
+        <button id="rand" type="button">Random data</button>
+        <button id="flip1" type="button">Flip one bit</button>
+        <button id="flip2" type="button">Flip two bits</button>
+        <button id="clear" type="button">Clear flips</button>
+      </div>
+      <div class="legend"><span class="d">data bit</span><span class="p">check bit P0–P5</span><span class="o">overall parity</span><span class="f">flipped in storage</span></div>
+      <div id="bits" class="bits" role="group" aria-label="Stored 39-bit word, most significant first"></div>
+      <div id="verdict" class="verdict"></div>
+      <dl class="kv">
+        <dt>stored word</dt><dd id="word"></dd>
+        <dt>syndrome</dt><dd id="syn"></dd>
+        <dt>overall parity check</dt><dd id="perr"></dd>
+        <dt>rdata the host sees</dt><dd id="rdata"></dd>
+      </dl>
+      <figcaption>Check bit P<i>j</i> covers every data bit whose codeword position has bit <i>j</i> set. A single flip makes the syndrome spell out its position; a second flip cancels the overall parity, which is how the decoder tells one from two. Three flips can alias to a wrong correction, a limit of every SECDED code.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div><div class="eyebrow">Figure 4</div><h2>One read with a correction</h2><p class="sub">Protocol timing from the specification. The host holds <code>req</code> until <code>ack</code>; the controller spends an extra cycle only when it found something to fix.</p></div>
+    <figure class="scroll">
+      <svg id="timing" viewBox="0 0 760 250" width="760" height="250" role="img" aria-label="Timing diagram of a read that corrects a single-bit error"></svg>
+      <figcaption>The real waveform from the cocotb regression is in <code>viz/waves.fst</code>; open it in VS Code with the Surfer extension and add <code>state</code>, <code>ack</code>, <code>err_single</code>, <code>rdata</code> and <code>mem</code>.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div><div class="eyebrow">Table 1</div><h2>How it was proven</h2></div>
+    <figure>
+      <table>
+        <tr><th>Directed self-check</th><td>39 / 39 single positions corrected and scrubbed, double detected, fault sticky</td></tr>
+        <tr><th>pyuvm random regression</th><td>10 seeds × ~1,050 transactions, 41 / 41 coverage bins, 0 mismatches</td></tr>
+        <tr><th>Mutation check</th><td>decoder with double detection removed: 645 mismatches caught</td></tr>
+        <tr><th>Reference model</th><td>bit-exact Python Hamming(39,32), 40 lines</td></tr>
+        <tr><th>Synthesis sanity</th><td>Yosys 1,694 generic cells; ECC logic 13 %, memory 87 %</td></tr>
+        <tr><th>Signoff</th><td>9 corners, 0 setup / 0 hold violations, DRC + LVS clean</td></tr>
+      </table>
+    </figure>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Figure 1: zoomable renders.
+  if (window.OpenSeadragon) {
+    const viewer = OpenSeadragon({ id: 'osd', prefixUrl: '', showNavigationControl: false, tileSources: { type: 'image', url: 'die.png' },
+      maxZoomPixelRatio: 4, minZoomImageRatio: 0.9, visibilityRatio: 1, constrainDuringPan: true, animationTime: 0.4, gestureSettingsMouse: { clickToZoom: false } });
+    const scale = document.getElementById('scale');
+    document.querySelectorAll('.view').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.view').forEach(x => x.setAttribute('aria-pressed', x === b));
+      viewer.open({ type: 'image', url: b.dataset.src }); scale.textContent = 'field of view ' + b.dataset.w;
+    }));
+    scale.textContent = 'field of view 267 µm';
+  } else { document.getElementById('osd').innerHTML = '<img src="die.png" alt="Layout render of the whole die" width="4096" height="4096">'; }
+
+  // Figure 2b: schematics. Natural widths from the SVG headers (pt), so the slider is a true percentage.
+  const SCH_W = { 'sch_enc.svg': 11120, 'sch_dec.svg': 2285, 'sch_top.svg': 4983 };
+  const SCH_ALT = { 'sch_enc.svg': 'Gate-level schematic of the ECC encoder', 'sch_dec.svg': 'Gate-level schematic of the ECC decoder with syndrome compare and correction', 'sch_top.svg': 'Schematic of the controller: FSM, register file, read mux, encoder and decoder blocks' };
+  const schimg = document.getElementById('schimg'), schzoom = document.getElementById('schzoom'), schpct = document.getElementById('schpct');
+  const setZoom = () => { schimg.style.setProperty('--z', schzoom.value / 100); schpct.textContent = schzoom.value + ' %'; };
+  schimg.style.setProperty('--w', SCH_W['sch_enc.svg'] + 'px'); setZoom();
+  schzoom.addEventListener('input', setZoom);
+  document.querySelectorAll('.sch').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.sch').forEach(x => x.setAttribute('aria-pressed', x === b));
+    schimg.src = b.dataset.src; schimg.alt = SCH_ALT[b.dataset.src]; schimg.style.setProperty('--w', SCH_W[b.dataset.src] + 'px');
+    schzoom.value = b.dataset.src === 'sch_enc.svg' ? 40 : 100; setZoom();
+  }));
+
+  const DATA_W = 32, P = 6, WORD_W = 39;
+  const POS = []; for (let p = 1; p < 64 && POS.length < DATA_W; p++) if (p & (p - 1)) POS.push(p);
+  const pop = x => { let c = 0; while (x) { c += Number(x & 1n); x >>= 1n; } return c; };
+  const par = d => { let r = 0; for (let k = 0; k < DATA_W; k++) if ((d >>> k) & 1) r ^= POS[k]; return r; };
+  const encode = d => { const p = par(d); const o = (pop(BigInt(p)) + pop(BigInt(d))) & 1; return BigInt(o) << 38n | BigInt(p) << 32n | BigInt(d); };
+  const decode = w => {
+    let d = Number(w & 0xffffffffn) >>> 0; const pin = Number((w >> 32n) & 63n);
+    const syn = par(d) ^ pin, perr = pop(w) & 1; const idx = POS.indexOf(syn);
+    if (perr && idx >= 0) d = (d ^ (1 << idx)) >>> 0;
+    return { data: d, syn, perr, single: !!perr, double: !perr && syn !== 0 };
+  };
+
+  const $ = id => document.getElementById(id);
+  let data = 0xDEADBEEF, flips = new Set();
+  const bitsEl = $('bits');
+  for (let b = WORD_W - 1; b >= 0; b--) {
+    const el = document.createElement('button'); el.type = 'button'; el.className = 'bit ' + (b === 38 ? 'ovr' : b >= 32 ? 'par' : '');
+    el.dataset.bit = b; el.setAttribute('aria-label', 'bit ' + b);
+    el.innerHTML = `<span></span><small>${b === 38 ? 'OVR' : b >= 32 ? 'P' + (b - 32) : 'D' + b}</small>`;
+    el.addEventListener('click', () => { flips.has(b) ? flips.delete(b) : flips.add(b); render(); });
+    bitsEl.appendChild(el);
+  }
+  const hex = (n, w) => n.toString(16).toUpperCase().padStart(w, '0');
+  function render() {
+    let word = encode(data); for (const b of flips) word ^= 1n << BigInt(b);
+    const r = decode(word);
+    for (const el of bitsEl.children) { const b = +el.dataset.bit; el.firstChild.textContent = Number((word >> BigInt(b)) & 1n); el.classList.toggle('flip', flips.has(b)); el.setAttribute('aria-pressed', flips.has(b)); }
+    const v = $('verdict'); v.className = 'verdict ' + (r.double ? 'double' : r.single ? 'single' : '');
+    const where = r.single ? (POS.indexOf(r.syn) >= 0 ? `data bit D${POS.indexOf(r.syn)}` : r.syn === 0 ? 'the overall parity bit' : `check bit P${Math.log2(r.syn)}`) : '';
+    v.innerHTML = r.double
+      ? `<strong>Double-bit error.</strong> <code>ack</code> with <code>err_double</code>, <code>fault</code> goes sticky, <code>rdata</code> is not trusted, no writeback.`
+      : r.single
+      ? `<strong>Single-bit error at ${where}.</strong> <code>ack</code> with <code>err_single</code>, corrected data on <code>rdata</code>, then one WRITEBACK cycle re-encodes and overwrites the word.`
+      : `<strong>Clean.</strong> <code>ack</code> next cycle, no flags, no writeback.${flips.size ? ' (Your flips cancelled out: the stored word is a valid codeword again.)' : ''}`;
+    $('word').textContent = '0x' + hex(word, 10) + '  (' + word.toString(2).padStart(39, '0') + ')';
+    $('syn').textContent = r.syn.toString(2).padStart(6, '0') + (r.syn ? '  = position ' + r.syn : '  (zero)');
+    $('perr').textContent = r.perr ? 'odd  → odd number of flips' : 'even → zero or two flips';
+    $('rdata').textContent = r.double ? '— (invalid)' : '0x' + hex(r.data, 8) + (r.data === data ? '  ✓ matches what was written' : '  ✗ WRONG (aliasing)');
+  }
+  $('data').addEventListener('input', e => { const v = parseInt(e.target.value, 16); if (!Number.isNaN(v)) { data = v >>> 0; render(); } });
+  $('rand').addEventListener('click', () => { data = (Math.random() * 2 ** 32) >>> 0; $('data').value = hex(data, 8); render(); });
+  const pick = n => { const s = new Set(); while (s.size < n) s.add(Math.floor(Math.random() * WORD_W)); return s; };
+  $('flip1').addEventListener('click', () => { flips = pick(1); render(); });
+  $('flip2').addEventListener('click', () => { flips = pick(2); render(); });
+  $('clear').addEventListener('click', () => { flips.clear(); render(); });
+  render();
+
+  // Figure 4: timing diagram drawn from the spec (cycles 0..5).
+  const svg = $('timing'), ns = 'http://www.w3.org/2000/svg', X0 = 110, CW = 100, H = 22;
+  const sig = (name, y, levels, cls) => {
+    const t = document.createElementNS(ns, 'text'); t.setAttribute('x', 10); t.setAttribute('y', y + 16); t.textContent = name; svg.appendChild(t);
+    const p = document.createElementNS(ns, 'polyline'); p.setAttribute('class', cls || 'wave');
+    const pts = []; levels.forEach((l, i) => { const x = X0 + i * CW, yy = y + (l ? 2 : H); if (i) pts.push(`${x},${y + (levels[i - 1] ? 2 : H)}`); pts.push(`${x},${yy}`, `${x + CW},${yy}`); });
+    p.setAttribute('points', pts.join(' ')); svg.appendChild(p);
+  };
+  const clk = []; for (let i = 0; i < 12; i++) clk.push(i % 2 === 0 ? 1 : 0);
+  // half-cycle resolution for clk
+  const t = document.createElementNS(ns, 'text'); t.setAttribute('x', 10); t.setAttribute('y', 36); t.textContent = 'clk'; svg.appendChild(t);
+  const cp = document.createElementNS(ns, 'polyline'); cp.setAttribute('class', 'wave'); const cpts = [];
+  for (let i = 0; i < 12; i++) { const x = X0 + i * CW / 2, yy = 20 + (i % 2 === 0 ? 2 : H); if (i) cpts.push(`${x},${20 + ((i - 1) % 2 === 0 ? 2 : H)}`); cpts.push(`${x},${yy}`, `${x + CW / 2},${yy}`); }
+  cp.setAttribute('points', cpts.join(' ')); svg.appendChild(cp);
+  sig('req', 60, [0, 1, 1, 1, 0, 0]);
+  sig('we', 100, [0, 0, 0, 0, 0, 0]);
+  sig('ack', 180, [0, 0, 0, 1, 0, 0]);
+  sig('err_single', 220, [0, 0, 0, 1, 0, 0]);
+  const states = ['IDLE', 'IDLE', 'CHECK', 'WRITEBACK', 'IDLE', 'IDLE'];
+  states.forEach((s, i) => {
+    const r = document.createElementNS(ns, 'rect'); r.setAttribute('x', X0 + i * CW + 2); r.setAttribute('y', 142); r.setAttribute('width', CW - 4); r.setAttribute('height', H); r.setAttribute('class', 'box'); svg.appendChild(r);
+    const tx = document.createElementNS(ns, 'text'); tx.setAttribute('x', X0 + i * CW + CW / 2); tx.setAttribute('y', 157); tx.setAttribute('text-anchor', 'middle'); tx.textContent = s; svg.appendChild(tx);
+  });
+  const st = document.createElementNS(ns, 'text'); st.setAttribute('x', 10); st.setAttribute('y', 157); st.textContent = 'state'; svg.appendChild(st);
+  ['req sampled', 'fetch mem[addr]', 'decode, flags, ack', 'write corrected word', ''].forEach((s, i) => {
+    const tx = document.createElementNS(ns, 'text'); tx.setAttribute('x', X0 + (i + 1) * CW + 4); tx.setAttribute('y', 14); tx.setAttribute('class', 'lbl'); tx.textContent = s; svg.appendChild(tx);
+  });
+})();
+</script>

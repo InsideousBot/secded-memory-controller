@@ -8,6 +8,21 @@ Target: submit to the next Tiny Tapeout shuttle (TTIHP27a / TTGF27a close ~Jan 2
 check https://tinytapeout.com/runs for the exact date). That is ~8 weeks from today
 (2026-11-20). The design is small, so this is realistic if phases 1-3 are done by week 5.
 
+## Status (2026-11-20)
+
+| Phase | State | Where |
+|---|---|---|
+| 0 Toolchain | done | this file, `tb/smoke` |
+| 1 Spec + RTL | done | `rtl/`, `docs/SPEC.md`, `tb/ecc/test_mem_ctrl.py` |
+| 2 Verification | done | `tb/ecc/test_uvm.py`, `tb/ecc/regress.py`, CI |
+| 3 Synthesis + PPA | done | `asic/`, `docs/PPA.md` |
+| 4 Tiny Tapeout | wrapper + pin tests done, **not submitted** (owner chose not to fabricate) | `rtl/tt_um_ecc_mem_ctrl.sv`, `tb/tt/`, `tt/`, `docs/TT.md` |
+| 5 FPGA | built and simulated, **no board** | `fpga/`, `tb/fpga/`, `docs/FPGA.md` |
+| 6 Bring-up | not applicable without silicon | |
+| Visualization | layout, schematics, interactive decoder | `viz/` |
+
+Run everything: `.venv/bin/pytest -q` (ECC core x10 seeds, Tiny Tapeout pins, FPGA self-test).
+
 ## Fixed design decisions (made now so nothing is re-argued later)
 
 | Item | Decision | Why |

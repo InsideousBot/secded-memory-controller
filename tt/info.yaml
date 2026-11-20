@@ -1,0 +1,61 @@
+# Tiny Tapeout project information
+project:
+  title:        "SECDED ECC memory controller"
+  author:       "Smaran Manchala"
+  discord:      ""
+  description:  "16 x 32-bit memory with Hamming(39,32) SECDED: corrects 1-bit errors and scrubs them, flags 2-bit errors, byte-serial host port with error injection"
+  language:     "SystemVerilog"
+  clock_hz:     50000000
+
+  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  tiles: "4x2"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2. Estimate, see docs/TT.md; drop to 3x2 if the gds action shows headroom.
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_ecc_mem_ctrl"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  # In this repo they live in rtl/; copy them to src/ when submitting.
+  source_files:
+    - "ecc_pkg.sv"
+    - "ecc_enc.sv"
+    - "ecc_dec.sv"
+    - "ecc_mem_ctrl.sv"
+    - "tt_um_ecc_mem_ctrl.sv"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
+pinout:
+  # Inputs
+  ui[0]: "DIN0"
+  ui[1]: "DIN1"
+  ui[2]: "DIN2"
+  ui[3]: "DIN3"
+  ui[4]: "DIN4"
+  ui[5]: "DIN5"
+  ui[6]: "DIN6"
+  ui[7]: "DIN7"
+
+  # Outputs
+  uo[0]: "DOUT0"
+  uo[1]: "DOUT1"
+  uo[2]: "DOUT2"
+  uo[3]: "DOUT3"
+  uo[4]: "DOUT4"
+  uo[5]: "DOUT5"
+  uo[6]: "DOUT6"
+  uo[7]: "DOUT7"
+
+  # Bidirectional pins
+  uio[0]: "STB (in)"
+  uio[1]: "BUSY (out)"
+  uio[2]: "ERR_SINGLE (out)"
+  uio[3]: "ERR_DOUBLE (out)"
+  uio[4]: "FAULT (out)"
+  uio[5]: ""
+  uio[6]: ""
+  uio[7]: ""
+
+# Do not change!
+yaml_version: 6

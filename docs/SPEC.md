@@ -8,6 +8,7 @@ corrected word back (scrub-on-read). Detects any double flip and raises a sticky
 |---|---|---|
 | `DATA_W` | 32 | Data width. Check bits `P = clog2(DATA_W + clog2(DATA_W) + 1)` (6 for 32). |
 | `ADDR_W` | 4 | Depth = 2^ADDR_W words. |
+| `INJECT` | 0 | Test hook: 1 enables the `inject` port. At 0 the XOR folds away and the port is unused. |
 
 Stored word is `W = DATA_W + P + 1` bits: `{ovr, par[P-1:0], data[DATA_W-1:0]}`.
 `par` are Hamming check bits over the standard layout (data bit k sits at the k-th
@@ -23,6 +24,7 @@ non-power-of-two codeword position, see `ecc_pkg::data_pos`); `ovr` is the parit
 | `addr` | in | ADDR_W | |
 | `wdata` | in | DATA_W | |
 | `fault_clr` | in | 1 | Clears `fault` |
+| `inject` | in | W | Test hook, default `'0`: XORed into every memory write when `INJECT=1` (Tiny Tapeout wrapper uses it for on-silicon error injection). |
 | `ack` | out | 1 | One-cycle pulse when the op completes |
 | `rdata` | out | DATA_W | Valid with `ack` on a read; holds until the next read |
 | `err_single` | out | 1 | With `ack`: a bit was corrected, `rdata` is good |

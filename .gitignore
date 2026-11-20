@@ -7,3 +7,7 @@ __pycache__/
 .pytest_cache/
 asic/runs/
 asic/*.log
+fpga/build/
+viz/*.png
+viz/*.json
+viz/*.dot

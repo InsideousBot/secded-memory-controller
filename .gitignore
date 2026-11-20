@@ -5,3 +5,5 @@ __pycache__/
 *.vcd
 *.fst
 .pytest_cache/
+asic/runs/
+asic/*.log

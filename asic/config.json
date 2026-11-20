@@ -1,0 +1,11 @@
+{
+  "DESIGN_NAME": "ecc_mem_ctrl",
+  "VERILOG_FILES": [
+    "dir::../rtl/ecc_pkg.sv",
+    "dir::../rtl/ecc_enc.sv",
+    "dir::../rtl/ecc_dec.sv",
+    "dir::../rtl/ecc_mem_ctrl.sv"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20
+}

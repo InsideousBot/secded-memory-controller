@@ -8,6 +8,9 @@ Goal: make "fully tested" measurable. Four layers, each catching what the others
 | SystemVerilog lab bench, two simulators | behaviour bugs, protocol corner cases, simulator-specific misreads | `tb/sv` |
 | Code coverage (line + toggle, Verilator) | RTL the stimulus never reached | `make -C tb/sv cov` |
 | Gate-level simulation (Yosys netlist, sky130 post-layout netlist) | synthesis or layout changing behaviour | `tb/gls` |
+| Mutation testing (Yosys `mutate`, Certitude/MCY style) | blind spots in the bench itself | `tb/mutate` |
+| Stuck-at fault campaign with diagnostic coverage (Z01X style) | faults the host would never see | `tb/mutate` |
+| Ion strikes on the real placement (SPENVIS/CREME-style rates, DEF geometry) | layout-induced uncorrectable errors, scrub-rate requirement | `tb/rad` |
 
 Plus the earlier layers: directed cocotb self-check and pyuvm constrained-random regression against a
 Python model (`tb/ecc`), Tiny Tapeout pin-level test (`tb/tt`), FPGA self-test (`tb/fpga`).
@@ -110,22 +113,80 @@ The first proves synthesis did not change behaviour, including correction. The s
 physical netlist that went through place, route, DRC and LVS still runs the protocol correctly with
 the foundry's own cell models.
 
+## 5. Bench qualification by mutation testing (`tb/mutate`)
+
+A passing bench proves nothing about the bench. Industry qualifies one with Synopsys Certitude: plant
+small bugs, count how many the tests catch. `run_mutants.py` uses Yosys's `mutate` pass (the engine
+behind YosysHQ's MCY) on the `prep` netlist: random inversions, stuck constants and conditional
+inversions on cell ports, one per mutant, each run against the full bench with white-box checks on.
+Mutants Yosys silently fails to apply (netlist identical to the unmutated one) are excluded.
+
+| Mutants applied | Killed | Survived | Mutation score |
+|---|---|---|---|
+| 99 (of 100 generated; 1 not applied by Yosys) | 90 | 9 | **90.9 %** |
+
+Runs: `tb/sv/tb_ecc.sv` with white-box checks, soak 1,000 ops per mutant, seed 1, 14 parallel jobs,
+about 4 minutes for 300 mutants. Report with every survivor's source line: `tb/mutate/report.md`.
+
+What the survivors taught: the first run had 12 survivors; reading them showed the bench never checked
+that `rdata` holds its value between reads, a sentence in the spec with no test behind it. One check
+added, two survivors killed. The remaining ones are equivalent mutants: constant-zero bits of the
+position table, the decoder's unused internal `ovr` output, a correction term that only matters on a
+double error where `rdata` is undefined by spec, and an unreachable state encoding. One listed
+survivor (an inversion on `rd_addr`) is suspect: a rebuild of its exact script without the mutate line
+produced an identical netlist in one run and not in another, so Yosys's `mutate` may not be applying it;
+it is kept in the table rather than quietly dropped.
+
+## 6. Diagnostic coverage from a stuck-at fault campaign (`tb/mutate`, gate level)
+
+Treat the ECC as a safety mechanism the way ISO 26262 and a Z01X-style fault campaign do: stuck-at-0
+and stuck-at-1 on cell ports of the synthesized gate netlist, each classified by what the host sees.
+
+| Stuck-at faults | Detected at the ports | Dangerous undetected | Masked | Diagnostic coverage |
+|---|---|---|---|---|
+| 200 | 195 | 2 | 3 | **99.0 %** |
+
+Detected means the host sees a flag, a missing ack or a fault it did not expect, so software can react.
+Dangerous undetected means wrong read data with exactly the flags the host expects. Masked faults
+change nothing observable (two sit on the decoder's unused internal `ovr`).
+
+The dangerous undetected faults all sit on the unprotected boundary: `wdata`/`enc_in` before the
+encoder and `cor`/`rdata` after the decoder. That is the textbook limit of in-memory ECC and the
+reason flight designs extend parity end to end across the bus. Nothing inside the protected domain
+(memory, check bits, syndrome, correction) produced silent corruption.
+
+## 7. Ions on the real layout (`tb/rad`, see docs/RADIATION.md)
+
+Monte Carlo of 500,000 ion strikes per radius over the post-layout placement of the 624 memory flops,
+with a charge-collection disc model and orbit-scaled upset rates. Result: at a 1 µm radius one hit in
+~3,000 flips two bits of the same word in the as-placed layout (uncorrectable), one event per ~150,000
+years for this block in quiet LEO; a 2-D word-interleaved assignment of the same sites makes it zero
+at every radius up to 2 µm. 2,000 of those geometry-derived strikes replayed bit-exactly on the RTL:
+2,332 words corrected, 1 detected uncorrectable, 0 silent. The scrub-rate requirement that falls out:
+every word at least every 6 s during a solar particle event.
+
 ## What "100 %" means here, and what it does not
 
 Covered: every statement and signal toggle in the RTL, every single- and double-bit error position,
 every address, every FSM state, every protocol rule stated in `docs/SPEC.md`, for all data values by
 proof and for hundreds of thousands of transactions by simulation, on RTL and on gates.
 
+Also covered now: the bench's own blind spots (mutation score), what a stuck gate does to the host
+(diagnostic coverage), and what the physical placement does to ions (single-ion double-bit rate).
+
 Not covered: timing-annotated (SDF) gate simulation, the Tiny Tapeout wrapper and FPGA top at gate
-level, triple-or-more upsets (out of scope for SECDED by definition), and anything on real silicon.
+level, triple-or-more upsets (out of scope for SECDED by definition), measured cross-sections for this
+die, and anything on real silicon.
 
 ## Running it
 
 ```bash
-.venv/bin/pytest -q                      # everything, short soak (under a minute)
+.venv/bin/pytest -q                      # everything incl. strike replay + mutation smoke (a few minutes)
 make -C tb/sv verilator SOAK=200000      # long soak
 make -C tb/sv icarus SEED=7              # other seed / simulator
 make -C tb/sv cov                        # coverage table, lists any missed point
 make -C tb/formal                        # both proofs + vacuity guard
 make -C tb/gls                           # both gate-level runs
+.venv/bin/python tb/mutate/run_mutants.py   # full mutation + stuck-at campaign (~5 min), writes report.md
+.venv/bin/python tb/rad/strike.py           # ion Monte Carlo, writes results.json / strikes.json / placement.svg
 ```

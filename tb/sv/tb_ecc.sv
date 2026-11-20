@@ -11,6 +11,8 @@ module tb_ecc;
 
 `ifdef GLS   // gate netlist: parameters already baked in, no hierarchical visibility
   ecc_mem_ctrl dut (.*);
+`elsif MUTANT  // RTL-level mutant from yosys prep: parameters baked in, white-box still visible
+  ecc_mem_ctrl dut (.*);
 `else
   ecc_mem_ctrl #(.DATA_W(32), .ADDR_W(4), .INJECT(1)) dut (.*);
 `endif
@@ -31,6 +33,7 @@ module tb_ecc;
   bit addr_hit [16];
   bit fsm_hit [4];
   int triple_detected = 0, triple_miscorrected = 0, soak_ops = 0;
+  logic [31:0] last_rd; bit have_rd = 0;   // rdata must hold between reads (spec: "holds until the next read")
 
   // ---------------------------------------------------------------- protocol checker (black box)
   logic p_ack = 0, p_req = 0, pp_req = 0, p_fault = 0, p_clr = 0, p_rst = 0, p_we = 0;
@@ -71,7 +74,9 @@ module tb_ecc;
     if (w) begin
       ref_mem[a] = ref_encode(d) ^ inj;
       `CHECK(!s && !dbl, "error flag on a write")
+      if (have_rd) `CHECK(rdata === last_rd, "rdata changed on a write")
     end else begin
+      last_rd = rd; have_rd = 1;
       {es, edbl, ed} = ref_decode(ref_mem[a]);
       if (es) ref_mem[a] = ref_encode(ed);
       if (edbl) ref_fault = 1;
@@ -153,6 +158,7 @@ module tb_ecc;
     @(negedge clk); req <= 1; we <= 0; addr <= 4; @(negedge clk); req <= 0;
     acks = 0; repeat (3) begin @(negedge clk); if (ack) begin acks++; `CHECK(rdata == 32'hC0FFEE00, "early-drop read data") end end
     `CHECK(acks == 1, "early-drop read did not ack exactly once")
+    have_rd = 0;  // manual reads above bypass op(): re-arm the hold check
     // b) fault_clr held high through a double-error read: set wins that cycle, clear wins the next
     if (!NOINJ) begin
     wr(5, 32'h12345678, 39'b11, 0);
@@ -160,7 +166,7 @@ module tb_ecc;
     @(negedge clk); while (!ack) @(negedge clk); req <= 0;
     `CHECK(err_double && fault, "coincident clr: set should win in the ack cycle")
     @(negedge clk); `CHECK(!fault, "coincident clr: fault should clear the cycle after")
-    fault_clr <= 0; ref_fault = 0; wr(5, 32'h12345678, 0, 0);
+    fault_clr <= 0; ref_fault = 0; have_rd = 0; wr(5, 32'h12345678, 0, 0);
     end
     // c) reset in the middle of a read: no ack, memory retained
     wr(6, 32'hDEADBEEF, 0, 0);
@@ -227,6 +233,15 @@ module tb_ecc;
     if (errors) $fatal(1, "tb_ecc failed");
     $finish;
   endtask
+
+  initial begin  // watchdog: a hung DUT (no ack) is a failure, not a stall
+    longint timeout;
+    if (!$value$plusargs("timeout=%d", timeout)) timeout = 5_000_000;  // ns
+    #(timeout);
+    $display("ERROR watchdog: no $finish after %0d ns", timeout);
+    $display("TB RESULT: FAIL");
+    $fatal(1, "watchdog");
+  end
 
   initial begin
     int seed, soak;

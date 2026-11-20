@@ -217,6 +217,21 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
   </section>
 
   <section>
+    <div><div class="eyebrow">Figure 5</div><h2>Where the ions land</h2><p class="sub">Every memory flop on the real layout, coloured by which of the 16 words it belongs to. An ion strike is a disc of charge; if the disc covers two bits of one colour, SECDED cannot repair the word. The Monte Carlo in <code>tb/rad/strike.py</code> throws half a million such discs at this map.</p></div>
+    <figure>
+      <div class="scroll"><img src="placement.svg" alt="Map of the 624 memory flip-flops on the die, each coloured by its word" width="800" height="832" style="width:100%;max-width:800px;height:auto;image-rendering:auto"></div>
+      <table>
+        <tr><th>Strike radius</th><td>0.25 µm · 0.5 µm · 1 µm · 2 µm</td></tr>
+        <tr><th>P(two bits of one word | hit), this placement</th><td>5.6e-5 · 2.0e-4 · 3.4e-4 · 2.2e-3</td></tr>
+        <tr><th>Same, word-interleaved placement</th><td>0 · 0 · 0 · 0</td></tr>
+        <tr><th>Uncorrectable events per day, quiet LEO, 1 µm</th><td>1.8e-8 (one per 150,000 years)</td></tr>
+        <tr><th>Accumulation between 60 s scrubs, solar event</th><td>1.7e-7 per day, so scrub faster than 6 s in a storm</td></tr>
+      </table>
+      <figcaption>Per-bit upset rate assumed 1e-7 per bit per day for quiet low Earth orbit and 1,000× during a solar particle event; the geometry findings do not depend on that number, the absolute rates do. Method and equations in <code>docs/RADIATION.md</code>.</figcaption>
+    </figure>
+  </section>
+
+  <section>
     <div><div class="eyebrow">Table 1</div><h2>How it was proven</h2></div>
     <figure>
       <table>
@@ -229,6 +244,9 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
         <tr><th>SystemVerilog lab bench</th><td>630,733 checks on Verilator, 246,873 on Icarus: 39 / 39 singles, 741 / 741 double pairs, protocol corners, 20,000-op soak</td></tr>
         <tr><th>Code coverage</th><td>100 % of line and toggle points in all three RTL files</td></tr>
         <tr><th>Gate-level simulation</th><td>same bench on the synthesized netlist (full injection) and on the sky130 post-layout netlist with foundry cell models</td></tr>
+        <tr><th>Mutation testing</th><td>99 RTL mutants via Yosys <code>mutate</code>: 90.9 % killed; the survivors are equivalent mutants, and reading them added the rdata-hold check</td></tr>
+        <tr><th>Stuck-at fault campaign</th><td>200 gate-level faults: 99.0 % diagnostic coverage; the only silent faults sit on the unprotected bus edges before the encoder and after the decoder</td></tr>
+        <tr><th>Ions on the layout</th><td>500,000 strikes per radius on the real placement; 2,000 replayed on the RTL: 2,332 corrected, 1 detected uncorrectable, 0 silent</td></tr>
         <tr><th>Synthesis sanity</th><td>Yosys 1,694 generic cells; ECC logic 13 %, memory 87 %</td></tr>
         <tr><th>Signoff</th><td>9 corners, 0 setup / 0 hold violations, DRC + LVS clean</td></tr>
       </table>

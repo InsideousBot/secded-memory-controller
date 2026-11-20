@@ -224,6 +224,11 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
         <tr><th>pyuvm random regression</th><td>10 seeds × ~1,050 transactions, 41 / 41 coverage bins, 0 mismatches</td></tr>
         <tr><th>Mutation check</th><td>decoder with double detection removed: 645 mismatches caught</td></tr>
         <tr><th>Reference model</th><td>bit-exact Python Hamming(39,32), 40 lines</td></tr>
+        <tr><th>Formal proof of the code</th><td>all 2³² data words × all 2³⁹ error masks: 0 flips clean, 1 corrected, 2 detected, odd never clean (Yosys SAT)</td></tr>
+        <tr><th>Formal proof of the protocol</th><td>ack, flag and fault rules by k-induction, with a vacuity guard</td></tr>
+        <tr><th>SystemVerilog lab bench</th><td>630,733 checks on Verilator, 246,873 on Icarus: 39 / 39 singles, 741 / 741 double pairs, protocol corners, 20,000-op soak</td></tr>
+        <tr><th>Code coverage</th><td>100 % of line and toggle points in all three RTL files</td></tr>
+        <tr><th>Gate-level simulation</th><td>same bench on the synthesized netlist (full injection) and on the sky130 post-layout netlist with foundry cell models</td></tr>
         <tr><th>Synthesis sanity</th><td>Yosys 1,694 generic cells; ECC logic 13 %, memory 87 %</td></tr>
         <tr><th>Signoff</th><td>9 corners, 0 setup / 0 hold violations, DRC + LVS clean</td></tr>
       </table>

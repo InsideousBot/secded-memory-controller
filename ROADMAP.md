@@ -20,8 +20,10 @@ check https://tinytapeout.com/runs for the exact date). That is ~8 weeks from to
 | 5 FPGA | built and simulated, **no board** | `fpga/`, `tb/fpga/`, `docs/FPGA.md` |
 | 6 Bring-up | not applicable without silicon | |
 | Visualization | layout, schematics, interactive decoder | `viz/` |
+| Verification campaign | SV lab bench (2 simulators, 100 % line+toggle), formal proofs, gate-level sim | `tb/sv`, `tb/formal`, `tb/gls`, `docs/VERIFICATION.md` |
 
-Run everything: `.venv/bin/pytest -q` (ECC core x10 seeds, Tiny Tapeout pins, FPGA self-test).
+Run everything: `.venv/bin/pytest -q` (ECC core x10 seeds, Tiny Tapeout pins, FPGA self-test, SV bench on
+Verilator + Icarus, formal proofs, gate-level sims). `make -C tb/sv cov` prints RTL coverage.
 
 ## Fixed design decisions (made now so nothing is re-argued later)
 

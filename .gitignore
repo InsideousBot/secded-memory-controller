@@ -12,3 +12,10 @@ viz/*.png
 viz/*.json
 viz/*.dot
 viz/tools/
+tb/gls/synth.v
+tb/gls/*.vvp
+tb/sv/obj_dir/
+tb/sv/*.vvp
+tb/sv/coverage.dat
+tb/sv/cov_annot/
+tb/formal/*.log

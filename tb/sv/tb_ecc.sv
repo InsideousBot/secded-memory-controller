@@ -235,8 +235,9 @@ module tb_ecc;
   endtask
 
   initial begin  // watchdog: a hung DUT (no ack) is a failure, not a stall
-    longint timeout;
-    if (!$value$plusargs("timeout=%d", timeout)) timeout = 5_000_000;  // ns
+    longint timeout; int soak_n;
+    if (!$value$plusargs("soak=%d", soak_n)) soak_n = 20000;
+    if (!$value$plusargs("timeout=%d", timeout)) timeout = 3_000_000 + longint'(soak_n) * 200;  // ns: ~20 cycles/op budget
     #(timeout);
     $display("ERROR watchdog: no $finish after %0d ns", timeout);
     $display("TB RESULT: FAIL");

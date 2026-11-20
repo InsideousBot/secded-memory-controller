@@ -69,7 +69,7 @@ button:hover { border-color: var(--accent); } button:focus-visible { outline: 2p
 .osd { width: 100%; aspect-ratio: 1; max-width: 100%; background: #101216; border: 1px solid var(--line); touch-action: none; }
 .view[aria-pressed="true"], .sch[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .schframe { overflow: auto; max-height: 70vh; border: 1px solid var(--line); background: #fff; }
-.schframe img { max-width: none; width: calc(var(--w, 11120px) * var(--z, 0.4)); height: auto; image-rendering: auto; display: block; }
+.schframe img { max-width: none; width: calc(var(--w, 4332px) * var(--z, 0.4)); height: auto; image-rendering: auto; display: block; }
 input[type=range] { accent-color: var(--accent); width: 140px; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.0/openseadragon.min.js"></script>
@@ -169,7 +169,7 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
   </section>
 
   <section>
-    <div><div class="eyebrow">Figure 2b</div><h2>Gate-level schematics</h2><p class="sub">What a schematic editor would show: the RTL elaborated by Yosys into gates, muxes and registers, drawn by Graphviz. Pick a block, zoom with the slider, scroll inside the frame.</p></div>
+    <div><div class="eyebrow">Figure 2b</div><h2>Gate-level schematics</h2><p class="sub">What a schematic editor would show: the RTL elaborated by Yosys into gates, muxes and registers, drawn with standard symbols by netlistsvg. Pick a block, zoom with the slider, scroll inside the frame.</p></div>
     <figure>
       <div class="controls" role="group" aria-label="Choose a schematic">
         <button type="button" class="sch" data-src="sch_enc.svg" aria-pressed="true">ecc_enc</button>
@@ -180,7 +180,7 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
         <span id="schpct" class="mono" style="color:var(--muted);font-size:13px">40 %</span>
       </div>
       <div class="schframe"><img id="schimg" src="sch_enc.svg" alt="Gate-level schematic of the ECC encoder: 32 data inputs fanning into XOR trees that produce six check bits and the overall parity"></div>
-      <figcaption>Encoder: six XOR trees over the data bits, one per check bit, plus the overall parity. Decoder: the same encoder recomputing check bits, XORed against the stored ones to form the syndrome, then 32 comparators each flipping one data bit. Controller: the FSM, the 16-word register file with its read mux, and the two ECC blocks as boxes. Source: <code>yosys show</code> on <code>proc; opt</code> output, in <code>viz/sch_*.svg</code>.</figcaption>
+      <figcaption>Encoder: six XOR trees over the data bits, one per check bit, plus the overall parity. Decoder: the same encoder recomputing check bits, XORed against the stored ones to form the syndrome, then 32 comparators each flipping one data bit. Controller: the FSM, the 16-word memory, and the two ECC blocks as boxes. Source: <code>viz/schematics.py</code>, output in <code>viz/sch_*.svg</code>.</figcaption>
     </figure>
   </section>
 
@@ -246,7 +246,8 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
   } else { document.getElementById('osd').innerHTML = '<img src="die.png" alt="Layout render of the whole die" width="4096" height="4096">'; }
 
   // Figure 2b: schematics. Natural widths from the SVG headers (pt), so the slider is a true percentage.
-  const SCH_W = { 'sch_enc.svg': 11120, 'sch_dec.svg': 2285, 'sch_top.svg': 4983 };
+  const SCH_W = { 'sch_enc.svg': 4332, 'sch_dec.svg': 1151, 'sch_top.svg': 2857 };
+  const SCH_Z = { 'sch_enc.svg': 40, 'sch_dec.svg': 100, 'sch_top.svg': 60 };
   const SCH_ALT = { 'sch_enc.svg': 'Gate-level schematic of the ECC encoder', 'sch_dec.svg': 'Gate-level schematic of the ECC decoder with syndrome compare and correction', 'sch_top.svg': 'Schematic of the controller: FSM, register file, read mux, encoder and decoder blocks' };
   const schimg = document.getElementById('schimg'), schzoom = document.getElementById('schzoom'), schpct = document.getElementById('schpct');
   const setZoom = () => { schimg.style.setProperty('--z', schzoom.value / 100); schpct.textContent = schzoom.value + ' %'; };
@@ -255,7 +256,7 @@ input[type=range] { accent-color: var(--accent); width: 140px; }
   document.querySelectorAll('.sch').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('.sch').forEach(x => x.setAttribute('aria-pressed', x === b));
     schimg.src = b.dataset.src; schimg.alt = SCH_ALT[b.dataset.src]; schimg.style.setProperty('--w', SCH_W[b.dataset.src] + 'px');
-    schzoom.value = b.dataset.src === 'sch_enc.svg' ? 40 : 100; setZoom();
+    schzoom.value = SCH_Z[b.dataset.src]; setZoom();
   }));
 
   const DATA_W = 32, P = 6, WORD_W = 39;

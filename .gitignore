@@ -11,3 +11,4 @@ fpga/build/
 viz/*.png
 viz/*.json
 viz/*.dot
+viz/tools/

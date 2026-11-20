@@ -1,6 +1,7 @@
 .venv/
 sim_build/
-results.xml
+results*.xml
 __pycache__/
 *.vcd
 *.fst
+.pytest_cache/

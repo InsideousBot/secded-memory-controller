@@ -20,4 +20,6 @@ tb/sv/coverage.dat
 tb/sv/cov_annot/
 tb/formal/*.log
 tb/mutate/mutants/
-paper/main.pdf
+.DS_Store
+paper/figs/export*/
+paper/figs/paper-figures.zip

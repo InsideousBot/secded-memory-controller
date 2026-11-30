@@ -1,4 +1,4 @@
-# ecc-mem-ctrl
+# SECDED memory controller
 
 A radiation-aware SECDED memory controller for CubeSat avionics, taken from spec to
 signed-off sky130 layout with open-source tools only. 32-bit data words are protected by

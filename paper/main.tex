@@ -31,7 +31,7 @@ Radiation-induced bit upsets are a reliability concern for CubeSat avionics buil
 
 The design was implemented in SystemVerilog and evaluated with directed and constrained-random simulation, symbolic formal verification, fault injection, mutation testing, gate-level simulation, and an open-source RTL-to-GDS flow targeting SkyWater 130\,nm. The verification campaign exercised all single-bit positions, all 741 double-bit pairs for representative words, protocol corner cases, long randomized workloads, and symbolic error patterns. A layout-aware radiation model was then used to study whether a single modeled ion strike could affect multiple bits belonging to the same protected word.
 
-The final implementation closes timing at 50\,MHz with 1.41\,ns of setup slack at the slow corner, occupies approximately 0.074\,mm$^2$, and has an estimated vectorless power consumption of 13.1\,mW. The physical analysis showed that ordinary placement can leave bits from the same ECC word close enough for a single modeled strike to create an uncorrectable multi-bit upset, while spatial interleaving removed such events for all evaluated strike radii. The results show that radiation-aware memory design must consider ECC logic, controller behavior, verification, and physical placement together.
+The final implementation closes timing at 50\,MHz with 1.41\,ns of setup slack at the slow corner, occupies approximately 0.074\,mm$^2$, and has an estimated vectorless power consumption of 13.1\,mW. The physical analysis showed that ordinary placement can leave bits from the same ECC word close enough for a single modeled strike to create an uncorrectable multi-bit upset. After spatial interleaving, no same-word multi-bit events were observed in the sampled Monte Carlo trials for any evaluated strike radius. The results show that radiation-aware memory design must consider ECC logic, controller behavior, verification, and physical placement together.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -46,6 +46,8 @@ For memory systems, one of the most established protections against transient fa
 The objective of this work was to design and evaluate a complete SECDED memory-controller block suitable for a small CubeSat avionics system. Rather than stopping at an encoder and decoder, the project follows the design through controller integration, automated correction and write-back, formal and simulation-based verification, FPGA-oriented synthesis, and an open-source ASIC implementation targeting the SkyWater 130\,nm process.
 
 The project also examines a limitation that is easy to miss at the RTL level. SECDED assumes that the protected word experiences at most one error before repair. A single energetic particle, however, can disturb multiple nearby storage cells. If two physically adjacent cells belong to the same ECC word, one particle strike can exceed the correction capability of the code. Physical placement therefore becomes part of the reliability problem rather than merely an implementation detail.
+
+SECDED, scrubbing, and memory-bit interleaving are established radiation-mitigation techniques. The contribution of this work is therefore not a new ECC code or a new interleaving principle. Instead, it is an end-to-end evaluation of how these established techniques interact in a concrete open-source implementation: the controller is verified from RTL through gate level, its physical memory-bit locations are extracted from the post-layout design, and those locations are used to quantify same-word multi-bit exposure for the implemented block.
 
 The main contributions are:
 \begin{itemize}
@@ -85,6 +87,13 @@ so the syndrome depends only on the error pattern $e$, not on the original data.
 \caption{Parity-check structure used by the 32-bit SECDED code. Filled entries indicate data or parity bits that participate in each Hamming parity equation; the final row is the overall parity check. This representation makes the six syndrome bits and the overall parity relation explicit.}
 \label{fig:hmatrix}
 \end{figure}
+
+\section{Related Work}
+SECDED and memory scrubbing are widely used together to prevent isolated radiation-induced upsets from accumulating into uncorrectable words. Li, Nelson, and Wirthlin modeled the reliability of SEC/DED-protected memories under both deterministic and access-driven scrubbing, showing that scrub interval and access distribution directly affect memory reliability~\cite{li2013scrubbing}. This work uses correction-on-read rather than a fully autonomous scrubber, but the same accumulation mechanism motivates immediate repair of corrected words.
+
+The physical locality of radiation faults is also well established. Wirthlin \emph{et al.} showed that physically adjacent multiple-cell upsets can be extracted from radiation data and that bit interleaving improves the effectiveness of SECDED-protected arrays~\cite{wirthlin2014mcu}. Clemente \emph{et al.} further analyzed ECC reliability when multiple independent events accumulate in one logical word, emphasizing that interleaving mitigates a single spatially clustered event but does not eliminate failures caused by events separated in time~\cite{clemente2022accumulation}.
+
+The present work differs from those studies in scope rather than in the underlying mitigation principle. It starts from a small synthesizable controller, carries it through an open-source RTL-to-GDS flow, extracts the actual placed locations of its protected storage bits, and then evaluates the logical ECC assumptions against that concrete placement. The physical-design flow is built on the OpenROAD ecosystem, which provides an open-source RTL-to-GDS tool chain for digital implementation~\cite{ajayi2019openroad,ajayi2019flow}.
 
 \section{Design}
 \subsection{Design Requirements}
@@ -126,7 +135,7 @@ Figure~\ref{fig:block} shows the implemented controller datapath and control flo
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.78\textwidth]{block.pdf}
+\includegraphics[width=0.72\textwidth]{block.pdf}
 \caption{Top-level SECDED memory-controller architecture. Host requests are sequenced by the controller FSM. Writes pass through the ECC encoder before entering the 16$\times$39 protected memory. Reads pass through the decoder; corrected data is returned to the host and, after a correctable single-bit error, is re-encoded and written back to repair the stored word.}
 \label{fig:block}
 \end{figure*}
@@ -136,7 +145,7 @@ The controller uses three states. In \texttt{IDLE}, it accepts a request. A writ
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{fsm.pdf}
+\includegraphics[width=0.92\linewidth]{fsm.pdf}
 \caption{Controller state machine. Writes complete from \texttt{IDLE}; reads enter \texttt{CHECK}; a correctable single-bit error triggers \texttt{WRITEBACK}, which stores the repaired codeword before returning to \texttt{IDLE}. The sticky fault flag records detected double-bit errors until firmware clears it.}
 \label{fig:fsm}
 \end{figure}
@@ -165,17 +174,18 @@ nonzero & even & detected double-bit error \\
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.9\linewidth]{enc_tree.pdf}
-\caption{Representative encoder parity tree. Each Hamming parity bit is formed by XOR-reducing the data bits selected by the corresponding parity-check row; the overall parity bit is formed across the six check bits and 32 data bits.}
+\includegraphics[width=\linewidth]{enc_full.pdf}
+\caption{Complete encoder parity network. Each Hamming parity bit is formed by XOR-reducing the data bits selected by the corresponding parity-check row; the overall parity bit is formed across the six check bits and 32 data bits.}
 \label{fig:encoder-tree}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\linewidth]{decoder.pdf}
+\includegraphics[width=0.96\textwidth]{dec_full.pdf}
 \caption{Decoder datapath. Stored parity is compared with recomputed parity to form the six-bit syndrome. Overall parity distinguishes odd- from even-weight corruption. Each data-bit correction slice compares the syndrome against that bit's Hamming position and conditionally flips the bit only for a correctable single-error case.}
 \label{fig:decoder}
-\end{figure}
+\end{figure*}
+
 A single-bit data error is corrected by flipping the data bit whose mapped codeword position equals the syndrome. If the syndrome points to a parity-bit position, the user data itself is already correct. A double-bit error is reported but not corrected.
 
 \subsection{Error-Injection Hook}
@@ -184,13 +194,13 @@ A protected write path normally prevents software from storing an invalid codewo
 \section{Development and Verification Workflow}
 The project was developed incrementally: memory interface, SECDED datapath, controller behavior, fault recovery, verification infrastructure, and finally physical implementation. Each stage produced independently checkable outputs so that later results did not substitute for earlier verification.
 
-The RTL and verification environment used SystemVerilog, Python, cocotb, pyuvm, Yosys, Verilator, Icarus Verilog, and the LibreLane/OpenROAD toolchain. AI-assisted coding tools were used selectively for boilerplate, scripting, and debugging tool incompatibilities. Requirements, architecture, verification criteria, interpretation of results, and final code review remained manual engineering decisions.
+The RTL and verification environment used SystemVerilog, Python, cocotb, pyuvm, Yosys, Verilator, Icarus Verilog, and the LibreLane/OpenROAD toolchain. AI-assisted coding was used as a development aid for limited scripting and debugging tasks; requirements, architecture, verification criteria, interpretation of results, and final code review remained manual engineering decisions.
 
 A key verification principle was to keep the reference model independent of the RTL. The implementation derives parity from parameterized position mappings, while the test environment uses separately generated literal parity masks and position tables. This reduces the chance that the same implementation error appears in both the DUT and the checker.
 
 \section{Implementation Results}
 \subsection{Synthesis}
-Yosys maps the design to 1,694 generic cells: 84 in the encoder, 143 in the decoder, and 1,383 in the controller. Of the controller cells, 624 are memory flip-flops and 621 implement the 16:1 read multiplexer. The error-correction logic accounts for approximately 13\% of the generic-cell count; the memory array and read path dominate the design.
+Yosys maps the design to 1,694 generic cells: 84 in the encoder, 143 in the decoder, and 1,383 in the controller. Of the controller cells, 624 are memory flip-flops and 621 implement the 16:1 read multiplexer. The error-correction logic accounts for approximately 13\% of the generic-cell count; the memory array and read path dominate the design. This indicates that, for this small register-based implementation, the principal area cost comes from storage and the 16:1 read multiplexing rather than from the SECDED logic itself.
 
 \subsection{Place, Route, and Timing Closure}
 The block was taken through LibreLane 3.0.17 using Yosys, OpenROAD, OpenSTA, Magic, KLayout, and Netgen on sky130A. The implementation uses a 20\,ns clock period. Table~\ref{tab:ppa} summarizes the resulting physical-design metrics.
@@ -219,15 +229,15 @@ DRC / LVS & clean / clean \\
 
 \begin{figure*}[t]
 \centering
-\begin{minipage}[t]{0.325\textwidth}\centering
+\begin{minipage}[t]{0.3\textwidth}\centering
 \includegraphics[width=\linewidth]{die_crop.jpg}\\[2pt]
 {\footnotesize (a) Full placed-and-routed block}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.325\textwidth}\centering
+\begin{minipage}[t]{0.3\textwidth}\centering
 \includegraphics[width=\linewidth]{zoom_cells.jpg}\\[2pt]
 {\footnotesize (b) Cell-level routing detail}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.325\textwidth}\centering
+\begin{minipage}[t]{0.3\textwidth}\centering
 \includegraphics[width=\linewidth]{zoom_rows.jpg}\\[2pt]
 {\footnotesize (c) Additional row-level layout detail}
 \end{minipage}
@@ -235,8 +245,7 @@ DRC / LVS & clean / clean \\
 \label{fig:physical-layout}
 \end{figure*}
 
-A second implementation attempt at a 10\,ns clock period failed the slow setup corner by approximately 2.5\,ns while passing the typical corner. The 50\,MHz operating point was therefore retained rather than adding pipeline stages solely to increase peak frequency.
-
+A second implementation attempt at a 10\,ns clock period failed the slow setup corner by approximately 2.5\,ns while passing the typical corner. The longest path is associated with the read-correction path that decodes a word and prepares corrected data for re-encoding and write-back. Pipelining that path could improve maximum frequency, but would add repair latency and controller state. The 50\,MHz operating point was therefore retained because the additional throughput was not required for the target use case.
 
 \subsection{FPGA and Shuttle-Oriented Builds}
 For a Lattice iCE40UP5K target, the open Yosys\slash nextpnr\slash icestorm flow maps the core plus a built-in self-test into 335 of 5,280 logic cells and three block RAMs, with a reported maximum frequency of 27\,MHz against the 12\,MHz board clock. The self-test writes and reads memory, injects single- and double-bit faults through the test hook, and reports pass/fault status.
@@ -246,14 +255,13 @@ A Tiny Tapeout-oriented wrapper was also designed around the core using a byte-s
 \section{Verification}
 The verification strategy intentionally used multiple independent layers because each method catches a different class of failure. The campaign combined directed simulation, constrained-random simulation, formal proofs, gate-level simulation, mutation testing, stuck-at campaigns, and a layout-aware ion model.
 
-
 \subsection{Formal Proofs}
 The encoder and decoder were instantiated back-to-back with the 32-bit data word and 39-bit error mask left symbolic. The formal properties assert that: no error preserves data and clears both error flags; every single-bit error is corrected and raises the single-error flag; every double-bit error raises the double-error flag and not the single-error flag; odd-weight error masks never appear clean; and the two flags are mutually exclusive. Yosys SAT proved these properties over the symbolic input space rather than by enumerating individual input combinations.
 
 Controller-level protocol properties were checked with temporal induction, including acknowledge behavior, fault rules, and bounded response to a held request. A separate reachability property was included to guard against vacuous proofs caused by an accidentally permanent reset condition.
 
 \subsection{SystemVerilog and Python-Driven Simulation}
-The self-checking SystemVerilog bench uses a deterministic seed, white-box visibility, and an independent reference model. The campaign includes reset checks; standard data patterns at every address; every one of the 39 single-bit positions injected on representative words; all 741 double-bit pairs on representative words; sampled triple-bit masks; protocol corner cases; back-to-back traffic; and long randomized soaks.
+The self-checking SystemVerilog bench uses a deterministic seed, white-box visibility, and an independent reference model. The campaign includes reset checks; standard data patterns at every address; every one of the 39 single-bit positions injected on representative words; all 741 double-bit pairs on representative words; sampled triple-bit masks; protocol corner cases; back-to-back traffic; and long randomized soaks. Using representative data values for the exhaustive error-pattern sweeps is sufficient because the syndrome of this linear code depends on the error mask rather than the stored data; the independent symbolic proof leaves both the data word and error mask unconstrained.
 
 Every transaction checks returned data, error flags, sticky fault state, and the protected 39-bit memory word. The same bench was run with Verilator and Icarus Verilog where supported. Python and cocotb were used to automate regressions, seed management, result collection, and higher-level fault-injection experiments.
 
@@ -298,7 +306,7 @@ Icarus 13.0 & 3 & 2,700,638 & 0 \\
 The sampled triple-bit campaign behaved as expected for SECDED: triple errors are outside the code guarantee and may be miscorrected rather than detected as double errors. This is one reason scrubbing frequency matters even when SECDED correction is implemented correctly.
 
 \subsection{Layout Finding}
-The geometry-based Monte Carlo found a nonzero probability that the default placement allows one modeled strike to affect at least two bits of the same word. At a 1\,\si{\micro\meter} collection radius, the estimated conditional probability was $3.5\times10^{-4}$ per memory hit. Reassigning word identities across the same physical cell sites with a two-dimensional interleaving heuristic reduced same-word multi-bit events to zero in the sampled runs for every evaluated radius.
+The geometry-based Monte Carlo found a nonzero probability that the default placement allows one modeled strike to affect at least two bits of the same word. At a 1\,\si{\micro\meter} collection radius, the estimated conditional probability was $3.5\times10^{-4}$ per memory hit. Reassigning word identities across the same physical cell sites with a two-dimensional interleaving heuristic produced zero observed same-word multi-bit events in the sampled runs for every evaluated radius. This is an empirical result of the sampled geometry model, not a proof that the true event probability is zero.
 
 \begin{table}[t]
 \centering
@@ -320,7 +328,6 @@ Radius & As placed & Interleaved \\
 The design implication is physical rather than logical: ECC can only correct the number of errors assumed by its code model, so a radiation-aware implementation should avoid placing multiple bits from the same protected word within one likely charge-sharing region.
 
 \section{Discussion and Limitations}
-\balance
 The results show that the controller behaves correctly under the fault model for which it was designed. Single-bit corruption is corrected automatically, double-bit corruption is detected, and repaired words are written back so that transient faults do not remain stored indefinitely. Symbolic formal verification strengthens the simulation results by checking the SECDED properties over symbolic data and error inputs.
 
 The verification campaign also identifies the boundary of the protection. ECC protects information while it is stored in the encoded memory array, but faults on unprotected datapaths before encoding or after decoding remain outside its coverage. The stuck-at campaign illustrates this directly: the dangerous-undetected faults that remained were concentrated on such unprotected paths.
@@ -334,16 +341,24 @@ This work presents a 32-bit SECDED memory controller for radiation-aware CubeSat
 
 The design was evaluated beyond RTL-level functional simulation. Symbolic formal verification established the core SECDED properties, directed and randomized simulations exercised protocol and fault cases, and mutation and gate-level testing evaluated both the implementation and the verification environment. The design was also taken through an open-source ASIC flow targeting SkyWater 130\,nm, where it met a 50\,MHz timing target and occupied approximately 0.074\,mm$^2$.
 
-The most important physical result is that logical ECC protection and layout cannot be treated independently. The layout model showed that nearby cells from the same protected word can allow one modeled strike to create an uncorrectable multi-bit error. Spatial interleaving removed such events for all evaluated strike radii in the sampled experiments. For small satellite systems built from commercial technologies, radiation tolerance therefore needs to be considered across the full implementation stack: ECC logic, controller behavior, scrubbing policy, verification, and physical placement.
+The main result is an implementation-level demonstration that logical ECC protection and physical layout cannot be treated independently. The layout model showed that nearby cells from the same protected word can allow one modeled strike to create an uncorrectable multi-bit error. Spatial interleaving produced zero observed same-word multi-bit events for all evaluated strike radii in the sampled experiments. For small satellite systems built from commercial technologies, radiation tolerance therefore needs to be considered across the full implementation stack: ECC logic, controller behavior, scrubbing policy, verification, and physical placement.
 
 \section*{Reproducibility}
 The project repository should contain the RTL, testbenches, formal properties, flow configurations, scripts, and experiment outputs used to generate the reported results. Regressions and long-running campaigns should be documented with the exact commands, tool versions, and seeds required to reproduce each table.
 
-\begin{thebibliography}{9}
+\balance
+\begin{thebibliography}{11}
 \bibitem{hamming1950} R. W. Hamming, ``Error detecting and error correcting codes,'' \emph{Bell Syst. Tech. J.}, vol. 29, no. 2, pp. 147--160, 1950.
 \bibitem{hsiao1970} M. Y. Hsiao, ``A class of optimal minimum odd-weight-column SEC-DED codes,'' \emph{IBM J. Res. Dev.}, vol. 14, no. 4, pp. 395--401, 1970.
 \bibitem{baumann2005} R. C. Baumann, ``Radiation-induced soft errors in advanced semiconductor technologies,'' \emph{IEEE Trans. Device Mater. Rel.}, vol. 5, no. 3, pp. 305--316, 2005.
 \bibitem{tylka1997} A. J. Tylka \emph{et al.}, ``CREME96: A revision of the Cosmic Ray Effects on Micro-Electronics code,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 44, no. 6, pp. 2150--2160, 1997.
+\bibitem{li2013scrubbing} Y. Li, B. Nelson, and M. Wirthlin, ``Reliability models for SEC/DED memory with scrubbing in FPGA-based designs,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 60, no. 4, pp. 2720--2727, 2013.
+\bibitem{wirthlin2014mcu} M. Wirthlin, D. Lee, G. Swift, and H. Quinn, ``A method and case study on identifying physically adjacent multiple-cell upsets using 28-nm, interleaved and SECDED-protected arrays,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 61, no. 6, pp. 3080--3087, 2014.
+\bibitem{clemente2022accumulation} J. A. Clemente, M. Rezaei, and F. J. Franco, ``Reliability of error correction codes against multiple events by accumulation,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 69, no. 2, pp. 169--180, 2022.
+\bibitem{cannon2019cmf} M. J. Cannon, A. M. Keller, H. C. Rowberry, C. A. Thurlow, A. P\'erez-Celis, and M. J. Wirthlin, ``Strategies for removing common mode failures from TMR designs deployed on SRAM FPGAs,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 66, no. 1, pp. 207--215, 2019.
+\bibitem{ajayi2019openroad} T. Ajayi \emph{et al.}, ``OpenROAD: Toward a self-driving, open-source digital layout implementation tool chain,'' in \emph{Proc. GOMACTECH}, 2019, pp. 1105--1110.
+\bibitem{ajayi2019flow} T. Ajayi \emph{et al.}, ``Toward an open-source digital flow: First learnings from the OpenROAD project,'' in \emph{Proc. 56th ACM/IEEE Design Automation Conf. (DAC)}, 2019, pp. 1--4.
+\bibitem{nasa2026avionics} NASA Small Spacecraft Systems Virtual Institute, ``Small spacecraft avionics: Radiation mitigation and tolerance schemes,'' \emph{State of the Art of Small Spacecraft Technology}, 2026.
 \end{thebibliography}
 
 \end{document}

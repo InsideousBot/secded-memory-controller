@@ -20,3 +20,4 @@ tb/sv/coverage.dat
 tb/sv/cov_annot/
 tb/formal/*.log
 tb/mutate/mutants/
+paper/main.pdf

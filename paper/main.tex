@@ -1,0 +1,562 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{hyperref}
+\usepackage{url}
+\graphicspath{{figs/}}
+\sisetup{group-separator={,},group-minimum-digits=4}
+
+\title{A SECDED ECC Memory Controller for CubeSat Avionics:\\
+Design, Open-Source Signoff, and a Layout-Aware Radiation Verification Campaign\\
+Carried Out With an AI Coding Assistant}
+
+\author{\IEEEauthorblockN{Smaran Manchala}
+\IEEEauthorblockA{School of Engineering and Applied Science, University of Pennsylvania}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Small satellites fly commercial memories into an environment that flips their bits. I designed a parameterised
+32-bit single-error-correcting, double-error-detecting (SECDED) memory controller for CubeSat avionics, took it
+through synthesis, place-and-route and signoff on the open SkyWater~130\,nm process, prototyped it for an FPGA
+and prepared it for a Tiny Tapeout shuttle, and verified it with a layered campaign that goes beyond the usual
+constrained-random testbench: SAT proofs over all \(2^{32}\) data words and all \(2^{39}\) error masks,
+k-induction on the controller protocol, two-simulator SystemVerilog benches with exhaustive error patterns,
+100\,\% line and toggle coverage, gate-level simulation of the synthesised and post-layout netlists, mutation
+testing to qualify the bench itself, a stuck-at fault campaign reporting diagnostic coverage, and a Monte Carlo
+of ion strikes thrown at the chip's own post-layout placement. The last of these exposed a property no
+bit-flipping test can see: in the as-placed layout one ion hit in roughly 3{,}000 lands two bits in the same
+word, which SECDED cannot repair, and a two-dimensional word-interleaving assignment of the same cell sites
+removes the effect entirely. The whole project, from empty folder to signed test report, was carried out in
+close collaboration with an AI coding assistant; I describe how the division of labour was set up so that the
+engineering judgement stayed with me while the typing did not, and where that arrangement caught its own
+mistakes. The design closes timing at 50\,MHz with 1.4\,ns of slack at the slow corner, occupies
+0.074\,mm\(^2\), draws 13\,mW, and passed 29 million checked transactions with zero mismatches.
+\end{abstract}
+
+\begin{IEEEkeywords}
+error-correcting codes, SECDED, single-event upsets, CubeSat, open-source EDA, formal verification,
+mutation testing, fault injection, AI-assisted design
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+CubeSats are built from commercial parts because radiation-hardened ones cost more than the satellite.
+Commercial SRAM and flip-flops upset when a heavy ion or a proton-induced recoil deposits more charge in a
+storage node than the node holds~\cite{baumann2005}. In low Earth orbit this happens at a rate of roughly
+\(10^{-7}\) to \(10^{-6}\) upsets per bit per day in quiet conditions and three orders of magnitude more during
+a solar particle event. A flight computer that keeps state in unprotected memory will, sooner or later, act on
+a corrupted word.
+
+The classical answer is an error-correcting code on every stored word plus periodic scrubbing. The need is not
+exotic; what is uncommon at student scale is to carry such a block all the way to a signed-off layout and to
+verify it with the rigour a flight part deserves. That is what I set out to do, for three reasons. First, I
+wanted a design that would be credible as a flight component rather than a course exercise. Second, I wanted to
+learn what the modern open-source ASIC flow can and cannot do, since it is the only flow available to me at
+chip-fabrication prices. Third, I wanted to find out how far an AI coding assistant could be pushed on a
+hardware project without the engineering judgement slipping out of my hands.
+
+This paper makes the following contributions.
+\begin{itemize}
+  \item A parameterised SECDED memory controller whose data path stays contiguous in storage, with
+  correct-and-write-back scrubbing and a sticky fault flag, synthesised and signed off on SkyWater~130\,nm with
+  the LibreLane flow (Section~\ref{sec:design}, \ref{sec:impl}).
+  \item A working method for AI-assisted hardware development in which the human owns requirements,
+  scope cuts and every design decision, and the assistant owns implementation, toolchain archaeology and
+  bookkeeping (Section~\ref{sec:process}).
+  \item A verification campaign that combines formal proof, exhaustive and random simulation on two
+  simulators, gate-level simulation, mutation testing, diagnostic-coverage fault injection and a
+  physics-and-geometry ion-strike model (Section~\ref{sec:verif}), with results (Section~\ref{sec:results}).
+  \item A layout finding with a design consequence: the single-ion double-bit rate of the as-placed memory,
+  and a placement assignment that eliminates it (Section~\ref{sec:rad}).
+\end{itemize}
+
+\section{Background}
+
+\subsection{Single-event upsets}
+An ionising particle crossing silicon deposits charge along its track in proportion to its linear energy
+transfer (LET). To first order
+\begin{equation}
+  Q_{\mathrm{dep}}\,[\si{\femto\coulomb}] \approx 10.3 \cdot \mathrm{LET}\,[\si{\mega\electronvolt\,\centi\meter\squared\per\milli\gram}] \cdot d\,[\si{\micro\meter}],
+  \label{eq:charge}
+\end{equation}
+with \(d\) the collection depth and 3.6\,eV per electron-hole pair in silicon. A storage node flips when
+\(Q_{\mathrm{dep}}\) exceeds its critical charge \(Q_{\mathrm{crit}}\), which for a 130\,nm flip-flop is of
+order 10--20\,fC, giving an LET threshold of 1--2\,\si{\mega\electronvolt\,\centi\meter\squared\per\milli\gram}.
+The per-bit cross-section is usually fitted with a Weibull curve
+\(\sigma(L)=\sigma_{\mathrm{sat}}\bigl(1-e^{-((L-L_0)/W)^s}\bigr)\) and folded with the orbit's integral LET
+spectrum \(\Phi(>L)\), obtained from tools such as CREME96~\cite{tylka1997} or ESA's SPENVIS, to give a per-bit
+upset rate \(\lambda_{\mathrm{bit}}=\int\sigma(L)\,\mathrm{d}\Phi(L)\). Because the deposited charge spreads
+over a region of the order of a micron, one particle can upset several adjacent cells: a multi-cell upset.
+
+\subsection{SECDED codes}
+A Hamming code with \(p\) check bits over \(k\) data bits exists when \(2^p \ge k+p+1\); for \(k=32\),
+\(p=6\). Adding one overall parity bit makes the code SECDED: any single flip is located by the syndrome and
+corrected, any double flip is detected because the overall parity is unchanged while the syndrome is non-zero
+\cite{hamming1950,hsiao1970}. The stored word is therefore \(32+6+1=39\) bits. For a linear code the syndrome of
+a corrupted word \(c\oplus e\) is \(H(c\oplus e)=He\): it depends only on the error pattern, never on the data.
+This fact drives both the formal proof and the metamorphic reasoning later in the paper. Three or more flips are
+outside the code's guarantee; an odd number always looks like a single error and is usually ``corrected'' to the
+wrong word. Scrubbing, re-reading and rewriting every word often enough that a second upset rarely meets a first,
+is what keeps the system inside the guarantee.
+
+\section{Design}
+\label{sec:design}
+
+\subsection{Requirements I set}
+I fixed the requirements before writing any RTL: 32-bit data with a parameterisable width; SECDED with
+correction on read and automatic write-back of the corrected word; detection of double errors with a sticky
+fault flag that firmware clears; a memory small enough to fit a Tiny Tapeout tile budget but deep enough to be
+meaningful; a simple synchronous request/acknowledge port so that the block can sit behind any bus; and a clock
+target comfortably above what a CubeSat on-board computer needs. I also decided, deliberately, what the block
+would \emph{not} be: no AXI or Wishbone wrapper, no autonomous background scrubber, no multi-bank arbitration.
+Each of those is real work with real verification cost, and none was demanded by the use case. Table~\ref{tab:decisions}
+lists the decisions and the reasons.
+
+\begin{table}[t]
+\centering
+\caption{Design decisions, in the order I made them}
+\label{tab:decisions}
+\small
+\begin{tabular}{@{}p{0.30\linewidth}p{0.62\linewidth}@{}}
+\toprule
+Decision & Why \\
+\midrule
+Hamming(39,32) SECDED & Cheapest SECDED for 32 bits; standard in flight memories. \\
+Data stored contiguously, check bits appended & Avoids interleaving data and parity in the stored word; the
+codeword position of each data bit becomes a constant table, so the data path stays readable and the width
+stays a true parameter. \\
+Decoder instantiates the encoder & One H-matrix, one source of truth: the decoder recomputes check bits with
+the same block that produced them. \\
+Three-state controller (IDLE, CHECK, WRITEBACK) & Reads take two cycles, three only when a bit is corrected;
+writes take one. The write-back is the scrub. \\
+Hold \texttt{req} until \texttt{ack} & Makes back-to-back requests and a busy controller unambiguous without
+a separate ready signal. \\
+Sticky \texttt{fault}, cleared by \texttt{fault\_clr} & Firmware must not be able to miss a double error
+between polls. \\
+Memory as flip-flops & No SRAM macro on the open PDK shuttle; depth is a parameter, 16 words on silicon. \\
+No bus wrapper, no background scrubber & Not required by the use case; each would have doubled the
+verification surface. \\
+Error-inject hook, default off & Three lines; the only honest way to plant a bad codeword on real hardware
+(Section~\ref{sec:inject}). \\
+Stay at 50\,MHz & The slow corner reaches 80\,MHz; the shuttle clocks far below that; pipelining the write-back
+would buy nothing. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Architecture}
+Figure~\ref{fig:block} shows the block. The host presents \texttt{req}, \texttt{we}, a 4-bit address and 32-bit
+write data, and holds them until the one-cycle \texttt{ack}. On a write the encoder produces six check bits
+and the overall parity and the 39-bit word is stored in the same cycle. On a read the controller latches the
+stored word, decodes it combinationally, registers the corrected data and the two flags together with
+\texttt{ack}, and, if exactly one bit was wrong, spends a third cycle writing the re-encoded word back. A
+double error raises \texttt{err\_double} and sets \texttt{fault}; the data is still presented but the spec
+declares it untrustworthy.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=1pt,minimum height=9mm,align=center,font=\small,inner sep=4pt},
+  arr/.style={-{Latex[length=2mm]},thick},
+  lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  \node[box] (fsm) {controller FSM\\IDLE $\to$ CHECK $\to$ WRITEBACK};
+  \node[box,below=9mm of fsm] (enc) {\texttt{ecc\_enc}\\6 check bits + parity};
+  \node[box,right=12mm of enc,minimum width=26mm] (mem) {memory $16\times39$\\\{ovr, par[5:0], data[31:0]\}};
+  \node[box,right=12mm of mem] (dec) {\texttt{ecc\_dec}\\syndrome, correct\\single / double};
+  \draw[arr] (-2.6,0) -- node[lbl,above]{req we addr wdata} (fsm);
+  \draw[arr] (fsm) -- node[lbl,right]{wdata \,|\, corrected} (enc);
+  \draw[arr] (enc) -- node[lbl,above]{39} (mem);
+  \draw[arr] (mem) -- node[lbl,above]{rd\_word} (dec);
+  \draw[arr] (fsm.east) -| node[lbl,pos=0.25,above]{we, addr} ([xshift=-6mm]mem.north);
+  \draw[arr] (dec.south) -- ++(0,-5mm) -| node[lbl,pos=0.25,below]{corrected data re-encoded and written back} (enc.south);
+  \draw[arr] (dec.north) |- node[lbl,pos=0.75,above]{rdata, err\_single, err\_double, fault} ([yshift=3mm]fsm.east);
+\end{tikzpicture}}
+\caption{Block diagram. The encoder is instantiated twice: once on the write path and once inside the decoder,
+where it recomputes the check bits that are compared with the stored ones.}
+\label{fig:block}
+\end{figure}
+
+\subsection{How the encoder and decoder interact}
+The decision that shaped the rest of the design was to keep the data bits contiguous in the stored word and to
+describe the Hamming structure by a table rather than by wiring. In a textbook Hamming code the check bits sit
+at codeword positions \(1,2,4,8,\dots\) and data bits fill the remaining positions. I kept that \emph{positional}
+structure for the algebra but not for the storage: data bit \(k\) is assigned the \(k\)-th non-power-of-two
+position \(\mathrm{POS}(k)\), and check bit \(j\) is the parity of all data bits whose position has bit \(j\)
+set. The encoder is therefore six XOR trees selected by a constant table, and the overall parity is the XOR of
+everything. The decoder recomputes the six check bits from the received data with an instance of the same
+encoder, XORs them with the received check bits to form the syndrome, computes the overall parity of all 39
+received bits, and then applies the rule: overall parity odd means a single error, and the data bit whose
+\(\mathrm{POS}(k)\) equals the syndrome is flipped (if the syndrome names a check-bit position, or is zero, the
+data was fine); overall parity even with a non-zero syndrome means a double error.
+
+Two consequences follow. The position table is computed by a constant function in a SystemVerilog package, so
+changing \texttt{DATA\_W} regenerates the whole code; and the critical timing path of the chip runs through both
+blocks in series, because on a corrected read the controller re-encodes the corrected data in the same cycle
+that it decodes it, in order to write it back. Figure~\ref{fig:sch} shows the elaborated gate-level view of the
+decoder, and Figure~\ref{fig:schtop} the whole controller: one comparator and one XOR per data bit, fed by a shared syndrome and a shared parity, which is as
+small as the function gets.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\linewidth]{sch_dec.png}
+\caption{Gate-level schematic of the decoder as elaborated by Yosys (drawn with netlistsvg). Each data bit has
+a comparator against its codeword position, an AND with the overall-parity error, and a correcting XOR.}
+\label{fig:sch}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{sch_top.png}
+\caption{Gate-level schematic of the controller as elaborated by Yosys: the memory read port, the registered
+word feeding the decoder block, the state register and flag flops, and the encoder on the write path with
+its input multiplexer between host data and corrected data.}
+\label{fig:schtop}
+\end{figure*}
+
+\subsection{The error-inject hook}
+\label{sec:inject}
+A question I did not anticipate came from the two downstream targets, the Tiny Tapeout wrapper and the FPGA
+self-test, independently: how do you plant a bad codeword in real hardware? The core's only write path encodes
+\texttt{wdata} into a valid word, so nothing outside the core can corrupt storage, and simulation back-doors do
+not exist in silicon. The alternatives were to duplicate the controller's state machine inside each wrapper
+with an XOR on the write, or to add a hook to the core. I chose a \texttt{parameter bit INJECT = 0} and a
+39-bit \texttt{inject} input XORed into the memory write only when the parameter is set. With the default the
+XOR folds away; the synthesised cell count is identical and the original tests pass unchanged. The spec marks it
+as a test hook that must stay off in deployment. This is the same injection point, after the encoder and before
+the memory, that silicon vendors document for their ECC controllers~\cite{microchip}.
+
+\section{Development process and the use of AI}
+\label{sec:process}
+
+\subsection{Division of labour}
+I worked with an AI coding assistant (Claude Code) throughout, and I decided at the outset what it would and
+would not be allowed to decide. It never set a requirement, chose a code, cut a feature, accepted a timing
+result, or declared a test adequate; those were mine, usually after it had laid out the options and their costs.
+It wrote the RTL, testbenches, flow configurations and scripts to my specification, ran the tools, read the
+logs, and reported back with numbers. When it hit a toolchain limitation it iterated until it had a working
+form and told me the lesson; when it disagreed with a request it said so once and then did what I asked.
+
+Concretely, the project opened with a one-page roadmap that I edited before any code existed. It fixed the
+phases (toolchain, RTL, verification, synthesis and PPA, Tiny Tapeout, FPGA) and, more importantly, the
+design decisions of Table~\ref{tab:decisions}, so that nothing was re-argued later. Each phase ended with a
+commit I reviewed. Two phases ran in parallel as separate assistant sessions when they touched disjoint files
+(the Tiny Tapeout wrapper and the FPGA build); when one of them needed to change the core, it had to ask, and
+the three-line inject hook of Section~\ref{sec:inject} is the result of that gate.
+
+\subsection{Where the assistant saved time}
+The savings were largest in three places. The first is toolchain archaeology: Icarus Verilog rejects a ternary
+on an enum assignment, Yosys constant functions reject \texttt{return} and typed declarations with
+initialisers, Icarus supports neither packed nor unpacked array parameters nor function output ports, cocotb
+samples registered outputs before the edge unless told otherwise, and Yosys~0.71 needs its new
+\texttt{\$check} assertion cells lowered before its SAT engine will read them. Each of these cost the assistant
+one or two iterations and me none. The second is breadth: the same afternoon produced a pyuvm environment, a
+LibreLane configuration, a KLayout batch renderer, a netlistsvg pipeline and a cocotb runner, each of which I
+could read and run but would have taken me a day apiece to write from the documentation. The third is
+bookkeeping: every result landed in a document with the command that produced it, so the test report of
+Section~\ref{sec:results} could be assembled by re-running commands rather than by memory.
+
+\subsection{Where human judgement was required}
+The assistant optimises for completing the request; it does not know what the request should have been. The
+scope cuts (no bus wrapper, no autonomous scrubber), the decision not to fabricate, the decision to stay at
+50\,MHz when 80 was available, and the decision to add a hook to the core rather than duplicate a state machine
+were mine, and each was preceded by the assistant proposing the larger option. It also required supervision on
+truthfulness: it is easy to write ``verified with Cadence'' into a document when the tools were Yosys and
+OpenROAD, and I insisted on the opposite.
+
+\subsection{Where the arrangement caught its own mistakes}
+Three incidents are worth recording because they show why the verification layers of Section~\ref{sec:verif}
+are not redundant. The first controller proof passed a property that is false (two consecutive acknowledges
+can occur for back-to-back writes). The proof was vacuous: reset had been modelled as an initialised local
+signal rather than an input, which left the design permanently in reset. A reachability check that must
+\emph{fail}, by finding a trace with \texttt{ack} high, now runs with every proof. Second, the mutation
+campaign reported survivors that turned out to be a sentence in the specification with no test behind it,
+``\texttt{rdata} holds until the next read''; the check was added and killed them. Third, a watchdog meant to
+turn a hung mutant into a failure did not scale with soak length and tripped on the 200{,}000-operation runs.
+None of these was a design bug, all three were caught by machinery rather than by luck, and all three were
+first noticed because a number was not what I expected.
+
+\section{Implementation results}
+\label{sec:impl}
+
+\subsection{Synthesis}
+Yosys maps the design to 1{,}694 generic cells: 84 in the encoder (83 of them XOR/XNOR), 143 in the decoder,
+and 1{,}383 in the controller, of which 624 are the memory flip-flops and 621 the 16:1 read multiplexer. The
+error-correcting logic is 13\,\% of the design; the memory and its read path are the rest, so depth is the only
+lever on area. A small design, but not a trivial one to time: the write-back path is roughly sixteen XOR
+levels deep.
+
+\subsection{Place, route and signoff}
+I took the block through LibreLane~3.0.17 (Yosys, OpenROAD, OpenSTA at nine process-voltage-temperature
+corners, Magic and KLayout DRC, Netgen LVS) on SkyWater~130\,nm with a 20\,ns clock. Table~\ref{tab:ppa}
+summarises the signoff; Figure~\ref{fig:die} shows the die and a zoom to transistor level. The critical path
+at the slow corner is register to register through the syndrome tree, the correction and the re-encoding
+tree into the memory write, as the architecture predicts. A second run at 10\,ns failed the slow corner by
+2.5\,ns while passing the typical corner with 2.8\,ns to spare, which puts the ceiling near 80\,MHz; I kept
+50\,MHz.
+
+\begin{table}[t]
+\centering
+\caption{Signoff on sky130A at 50\,MHz (LibreLane 3.0.17). Die area 73{,}966\,\si{\micro\meter\squared}.}
+\label{tab:ppa}
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Die area & 0.074\,mm\(^2\) \\
+Standard cells after PnR & 4{,}280 \\
+Core utilisation & 71\,\% \\
+Setup slack, slow corner (ss, \SI{100}{\celsius}, 1.60\,V) & +1.41\,ns \\
+Setup slack, typical corner (tt, \SI{25}{\celsius}, 1.80\,V) & +10.16\,ns \\
+Worst hold slack & +0.12\,ns \\
+Setup / hold violations & 0 / 0 \\
+Total power, vectorless & 13.1\,mW \\
+DRC (Magic, KLayout), LVS & clean \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.48\linewidth]{die.jpg}\hfill
+\includegraphics[width=0.48\linewidth]{zoom_cells.jpg}
+\caption{Left: the placed and routed die, \(267\times277\)\,\si{\micro\meter}, rendered by KLayout with the
+PDK layer colours. Right: a 10\,\si{\micro\meter} window: polysilicon gates in red, diffusion in green,
+contacts and vias in blue, metal in magenta and cyan.}
+\label{fig:die}
+\end{figure}
+
+\subsection{FPGA and shuttle readiness}
+Because I chose not to fabricate, the last two phases were taken to the point just short of hardware. For a
+Lattice iCE40UP5K (iCEBreaker) the open flow (Yosys, nextpnr, icestorm) places the core plus a built-in
+self-test in 335 of 5{,}280 logic cells and infers the memory into three block RAMs, with a reported
+maximum frequency of 27\,MHz against the 12\,MHz board clock. The self-test writes, reads, injects one- and two-bit errors through the hook and drives pass and fault
+LEDs. For Tiny Tapeout the core sits behind a byte-serial wrapper on the 24 available pins: a command byte
+carrying address and opcode, four data bytes for a write, a rotated 32-bit result for a read, flag pins, and an
+inject-mask command. A cocotb test drives it through the pins only. The submission steps are documented but
+were not executed.
+
+\section{Verification}
+\label{sec:verif}
+
+I treated verification as a set of layers, each chosen to catch what the others cannot
+(Table~\ref{tab:layers}). The first three are standard; the remaining five are the part of the project I
+consider novel at this scale, and they are where the surprises were.
+
+\begin{table}[t]
+\centering
+\caption{Verification layers and what each one catches}
+\label{tab:layers}
+\small
+\begin{tabular}{@{}p{0.42\linewidth}p{0.50\linewidth}@{}}
+\toprule
+Layer & Catches \\
+\midrule
+Directed cocotb self-check & gross functional errors, every bit position once \\
+pyuvm constrained-random, Python model, 10 seeds & behaviour under arbitrary interleavings \\
+SystemVerilog lab bench, Verilator and Icarus & protocol corners, exhaustive error patterns, simulator-specific misreads \\
+Formal: SAT over all inputs, k-induction & bugs for inputs no simulation reaches \\
+Line and toggle coverage & RTL the stimulus never exercised \\
+Gate-level: synthesised and post-layout netlists & synthesis or layout changing behaviour \\
+Mutation testing & blind spots in the bench itself \\
+Stuck-at fault campaign & faults the host would never see \\
+Ion strikes on the real placement & layout-induced uncorrectable errors \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Formal proofs}
+Because the code is linear, correctness is a statement about error patterns, not about data; but a proof need
+not rely on that. I had the encoder and decoder instantiated back to back with the data word and the 39-bit
+error mask as free inputs, and asserted: no flips leave data untouched with no flags; any single flip is
+corrected with \texttt{single} set; any double flip sets \texttt{double} and not \texttt{single}; any odd number
+of flips never reads as clean; and the two flags are never both set. Yosys's SAT engine proved all five in one
+problem of 17{,}759 variables for every one of the \(2^{32}\times2^{39}\) input combinations. The controller
+protocol (acknowledge, flag and fault rules, no acknowledge without a request, acknowledge within three
+cycles of a held request) was proved by temporal induction, with the vacuity guard described in
+Section~\ref{sec:process}.
+
+\subsection{The SystemVerilog lab bench}
+I wanted a bench in the style of a laboratory procedure rather than a framework: one self-checking file, a
+deterministic seed, white-box visibility and a reference model that owes nothing to the RTL. The reference is
+the H-matrix as six literal 32-bit masks and the 32 codeword positions, generated by a one-line Python
+expression, so a bug in the RTL's constant functions cannot be mirrored. Phases run in a fixed order: reset
+checks; pattern sweeps of every address with all-zeros, all-ones, alternating and walking-one data; every one of
+the 39 single-bit positions injected on four words, read once to correct and once more to confirm the scrub;
+all 741 double-bit pairs on two words with the sticky fault set and cleared each time; 300 random triple-bit
+masks, which must never read as clean; six protocol corner cases (early \texttt{req} drop, \texttt{fault\_clr}
+coincident with a double-error acknowledge, reset in the middle of a read, \texttt{req} held across five writes,
+64 back-to-back operations, writes while \texttt{fault} is set); and a random soak. Every transaction checks
+flags, data, fault, and the stored 39-bit word itself against the reference memory, so scrubbing is verified
+bit for bit. A cycle-by-cycle checker enforces the protocol throughout. The same source compiles for Verilator
+with coverage and for Icarus, and, with its white-box checks compiled out, against gate netlists.
+
+\subsection{Mutation testing and diagnostic coverage}
+A passing bench says nothing about the bench. Industry qualifies one with Certitude-style mutation
+testing~\cite{certitude}: plant small bugs and count how many the tests catch. Yosys ships a \texttt{mutate} pass
+(the engine behind YosysHQ's MCY) that inserts an inversion, a stuck constant or a conditional inversion on a
+chosen cell port. I ran it on the elaborated RTL for mutation score and on the synthesised gate netlist,
+restricted to stuck-at-0/1, for a safety-style fault campaign in which each fault is classified by what the
+host sees: detected (a flag, a missing acknowledge or a fault the host did not expect), dangerous undetected
+(wrong data with exactly the expected flags), or masked. The ratio of detected to detected-plus-dangerous is
+the diagnostic coverage of ISO~26262. Mutants that Yosys reports but does not actually apply are detected by
+rebuilding the identical script without the mutation and are excluded.
+
+\subsection{Ions on the real placement}
+\label{sec:rad}
+Random bit flipping cannot answer the question that matters most for a flight memory: whether one particle
+can take down a word. I built the answer from the chip's own geometry. The post-layout DEF names the net of
+every memory bit, \texttt{mem[a][b]}, the flip-flop that drives it, and that flop's placed coordinates; the
+PDK's LEF gives the cell outline. A strike is a point drawn uniformly over the die; every flop whose outline
+lies within a charge-collection radius \(r\) of the point flips. Sweeping \(r\) from 0.25 to 2\,\si{\micro\meter}
+brackets the published charge-sharing distances for this node. The per-strike probability of flipping two or
+more bits of one word, together with \(\lambda_{\mathrm{bit}}\) and the mean bits per hit, gives the rate of
+uncorrectable events per day:
+\begin{equation}
+  R_{\mathrm{unc}} = \frac{\lambda_{\mathrm{bit}}\,N_{\mathrm{bits}}}{\mathbb{E}[\text{bits}\mid\text{hit}]}\;
+  P(\ge 2\text{ bits of one word}\mid\text{hit}).
+\end{equation}
+The other way to lose a word, two independent single upsets accumulating between scrubs, has a closed form:
+with the per-word rate \(r_w=39\,\lambda_{\mathrm{bit}}\) and scrub period \(T\), the rate is approximately
+\(16\,r_w\,(r_w T)\) per day. Comparing the two terms gives the scrub period the flight software must keep.
+
+To let the design reinforce the analysis rather than merely accept it, 2{,}000 of the geometry-derived hit
+patterns were saved and replayed bit-exactly on the RTL, several words per strike when the disc spans them,
+with every affected word read through the port and classified.
+
+\section{Results}
+\label{sec:results}
+
+Every number below comes from one clean run of every method on the final commit, recorded in the
+repository's test report. No design change was needed during that run.
+
+\subsection{Simulation and coverage}
+Eight long soaks on two simulators checked 29 million transactions with zero mismatches
+(Table~\ref{tab:soak}). Verilator's line and toggle coverage of the three RTL files is 100\,\%
+(7/7, 10/10 and 38/38 points). The gate-level runs at 20{,}000 operations passed on the synthesised netlist
+with full error injection (616{,}542 checks) and on the sky130 post-layout netlist with the foundry's functional
+cell models (508{,}299 checks). The triple-bit sample behaved exactly as the code's limits predict: of 300
+patterns none was flagged as double and 299--300 were silently miscorrected, which is the quantitative case for
+scrubbing.
+
+\begin{table}[t]
+\centering
+\caption{Long soaks of the SystemVerilog bench on the final commit}
+\label{tab:soak}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Simulator & Seeds & Soak ops each & Checks (total) & Errors \\
+\midrule
+Verilator 5.054 & 5 & 200{,}000 & 26{,}587{,}214 & 0 \\
+Icarus 13.0 & 3 & 30{,}000 & 2{,}700{,}638 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Mutation score and diagnostic coverage}
+Of 147 applied RTL mutants the bench killed 132 (89.8\,\%). Ten of the fifteen survivors fall into known
+equivalent classes: constant-zero bits of the position table, the decoder's unused internal parity output, and
+a correction term that matters only on a double error where the data is undefined by specification; five are
+listed for review. Of 300 gate-level stuck-at faults, 290 were detected at the ports, 3 were masked and 7 were
+dangerous undetected, for a diagnostic coverage of 97.6\,\%. All seven dangerous faults sit on \texttt{wdata},
+\texttt{enc\_in}, \texttt{cor} or \texttt{rdata}: data before the encoder or after the decoder, outside what
+in-memory ECC can protect. None is inside the memory, check bits, syndrome or correction logic. This is the
+textbook boundary of the technique, now measured, and the argument for extending parity end to end across
+the bus in a future revision.
+
+\subsection{The layout finding}
+Table~\ref{tab:rad} gives the Monte Carlo at two million strikes per radius with a fresh seed; the
+development run with a different seed and a quarter of the strikes agrees to two digits.
+Figure~\ref{fig:placement} shows the map the strikes were thrown at.
+
+\begin{table}[t]
+\centering
+\caption{Single-ion double-bit exposure of the memory at \(\lambda_{\mathrm{bit}}=10^{-7}\) per bit per day.
+Columns 3--4: \(P(\ge2\text{ bits of one word}\mid\text{hit})\) for the as-placed and the 2-D interleaved assignment.}
+\label{tab:rad}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\(r\) & \(P(\text{hit})\) & as placed & interleaved & \(R_{\mathrm{unc}}\)/day \\
+\midrule
+0.25\,\si{\micro\meter} & 0.216 & \(1.1\times10^{-4}\) & 0 & \(6.8\times10^{-9}\) \\
+0.5\,\si{\micro\meter}  & 0.254 & \(1.9\times10^{-4}\) & 0 & \(1.1\times10^{-8}\) \\
+1\,\si{\micro\meter}    & 0.333 & \(3.5\times10^{-4}\) & 0 & \(1.9\times10^{-8}\) \\
+2\,\si{\micro\meter}    & 0.476 & \(2.2\times10^{-3}\) & 0 & \(1.0\times10^{-7}\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\linewidth]{placement.png}
+\caption{The 624 memory flip-flops on the die, coloured by the word they belong to. Where two cells of one
+colour touch, a single ion can produce an uncorrectable error.}
+\label{fig:placement}
+\end{figure}
+
+Three things follow. First, the default placer put same-word bits adjacent often enough that about one hit in
+3{,}000 at a 1\,\si{\micro\meter} radius is uncorrectable. For this 16-word block in quiet orbit that is one
+event per roughly 150{,}000 years; scaled to a realistic flight memory of tens of kilobytes it is one every few
+years, which is why flight memories interleave. Second, a two-dimensional greedy interleaving of the
+\emph{same} 624 sites, in which each site takes the word whose nearest already-placed bit is farthest away,
+drives the single-ion double rate to zero at every radius tested. A naive row-by-row round robin does not: it
+stacks same-word bits in adjacent rows and is worse than the default at 2\,\si{\micro\meter}. The design
+action is a placement constraint, not an RTL change. Third, the accumulation term at a 60\,s scrub period is
+\(1.7\times10^{-13}\) per day in quiet conditions but \(1.7\times10^{-7}\) per day in a \(\times1000\) solar
+event, exceeding the single-ion term; the flight software must therefore scrub every word at least every
+6\,s during an event. The replay of 2{,}000 strikes on the RTL classified 2{,}333 affected words: 2{,}332
+corrected, 1 detected as uncorrectable, 0 silently miscorrected, each exactly as the reference code predicted.
+
+\section{Discussion and limitations}
+The strongest results are the ones that do not depend on simulation at all: the SAT proof covers every data
+word and every error mask, and the induction proof covers every reachable controller state. The simulation
+layers add what proofs cannot easily express, the behaviour of the whole block over long random histories, and
+the gate-level layers close the gap between the RTL that was proved and the netlist that would be fabricated.
+Mutation testing and diagnostic coverage then qualify the bench and quantify the ECC's own blind spot. The
+ion campaign is the only layer that produced a finding about the \emph{physical} design, and it is the one I
+would least have thought to run from a textbook.
+
+The limitations are plain. The absolute upset rates rest on a literature per-bit rate and on treating the whole
+cell outline as sensitive volume; they are order-of-magnitude figures, while the placement comparison and the
+scrub ratio are solid. There is no timing-annotated gate simulation, no measured cross-section for this die, and
+no silicon. The Tiny Tapeout wrapper and the FPGA top were verified at RTL only. And five mutation survivors
+remain unreviewed. The natural next steps are the interleaving constraint in the floorplan, end-to-end parity on
+the bus to cover the seven dangerous faults, an SDF-annotated run at the slow corner, and a shuttle submission.
+
+\section{Conclusion}
+I set out to build a memory controller a CubeSat could trust and to find out how much of the work an AI
+assistant could carry without taking the decisions with it. The design is small, 1{,}694 cells of which 87\,\%
+are the memory itself, closes timing with margin on an open 130\,nm process, and survived every layer of a
+verification campaign that ranges from SAT proofs to ions on its own layout. The assistant made the breadth of
+that campaign possible in days rather than months; the roadmap, the scope cuts, the design decisions and the
+insistence on honest reporting were what kept it pointed at the right problem. The most valuable single result
+is a number nobody had for this design before the ion campaign ran: the rate at which one particle defeats the
+code, and a placement that makes it zero.
+
+\section*{Reproducibility}
+All RTL, testbenches, flow configurations, scripts and documents are in the project repository. One command
+runs the 20-test regression; the long soaks, formal proofs, gate-level runs, mutation campaign and ion Monte
+Carlo each have a one-line entry documented in \texttt{docs/VERIFICATION.md} and \texttt{docs/TEST\_REPORT.md}.
+
+\begin{thebibliography}{9}
+\bibitem{hamming1950} R. W. Hamming, ``Error detecting and error correcting codes,'' \emph{Bell Syst. Tech. J.}, vol. 29, no. 2, pp. 147--160, 1950.
+\bibitem{hsiao1970} M. Y. Hsiao, ``A class of optimal minimum odd-weight-column SEC-DED codes,'' \emph{IBM J. Res. Dev.}, vol. 14, no. 4, pp. 395--401, 1970.
+\bibitem{baumann2005} R. C. Baumann, ``Radiation-induced soft errors in advanced semiconductor technologies,'' \emph{IEEE Trans. Device Mater. Rel.}, vol. 5, no. 3, pp. 305--316, 2005.
+\bibitem{tylka1997} A. J. Tylka \emph{et al.}, ``CREME96: A revision of the Cosmic Ray Effects on Micro-Electronics code,'' \emph{IEEE Trans. Nucl. Sci.}, vol. 44, no. 6, pp. 2150--2160, 1997.
+\bibitem{mukherjee2003} S. S. Mukherjee \emph{et al.}, ``A systematic methodology to compute the architectural vulnerability factors for a high-performance microprocessor,'' in \emph{Proc. MICRO-36}, 2003.
+\bibitem{dvcon} ``A generic configurable error injection agent for on-chip memories,'' DVCon proceedings.
+\bibitem{microchip} Microchip Technology, ``ECC error injection for testing,'' device reference manual section.
+\bibitem{certitude} Synopsys, \emph{Certitude functional qualification}; YosysHQ, \emph{MCY: Mutation Cover with Yosys}.
+\bibitem{openlane} The OpenROAD Project and LibreLane, open-source RTL-to-GDS flow; Yosys open synthesis suite; cocotb; pyuvm; Verilator; Tiny Tapeout.
+\end{thebibliography}
+
+\end{document}

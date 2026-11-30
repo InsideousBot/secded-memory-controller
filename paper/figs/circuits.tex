@@ -76,10 +76,10 @@
   \node[state,right=of idle] (chk) {CHECK};
   \node[state,right=of chk] (wb) {WRITE-\\BACK};
   \draw[->] (idle) edge[loop above] node[align=center] {\texttt{req}$\wedge$\texttt{we}:\\ mem[addr] $\leftarrow$ enc(wdata)\\ \texttt{ack}$\leftarrow$1} (idle);
-  \draw[->] (idle) edge[loop below] node[align=center] {$\neg$\texttt{req}} (idle);
+  \draw[->] (idle) edge[loop below] node[left=1mm,pos=0.5] {$\neg$\texttt{req}} (idle);
   \draw[->] (idle) -- node[above,align=center] {\texttt{req}$\wedge\neg$\texttt{we}:\\ rd\_word $\leftarrow$ mem[addr]} (chk);
   \draw[->] (chk) -- node[above,align=center] {single:\\ rdata, flags, \texttt{ack}$\leftarrow$1} (wb);
   \draw[->] (chk) to[bend left=35] node[below,align=center] {$\neg$single: rdata, flags, \texttt{ack}$\leftarrow$1;\\ double also sets \texttt{fault}} (idle);
-  \draw[->] (wb) to[bend left=45] node[below,align=center] {mem[rd\_addr] $\leftarrow$ enc(corrected)} (idle);
-  \node[anchor=north,font=\scriptsize] at ($(chk.south)+(0,-2.4)$) {\texttt{fault} is sticky; \texttt{fault\_clr} clears it in any state. Memory is untouched by reset.};
+  \draw[->] (wb) to[bend left=78] node[pos=0.5,below,align=center] {mem[rd\_addr] $\leftarrow$ enc(corrected)} (idle);
+  \node[anchor=north,font=\scriptsize,align=center,text width=62mm] at ($(chk.south)+(0,-3.0)$) {\texttt{fault} is sticky; \texttt{fault\_clr} clears it in any state.\\ Memory is untouched by reset.};
 \end{tikzpicture}}

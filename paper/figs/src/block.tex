@@ -1,0 +1,16 @@
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=1pt,minimum height=9mm,align=center,font=\small,inner sep=4pt},
+  arr/.style={-{Latex[length=2mm]},thick},
+  lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  \node[box] (fsm) {controller FSM\\IDLE $\to$ CHECK $\to$ WRITEBACK};
+  \node[box,below=9mm of fsm] (enc) {\texttt{ecc\_enc}\\6 check bits + parity};
+  \node[box,right=12mm of enc,minimum width=26mm] (mem) {memory $16\times39$\\\{ovr, par[5:0], data[31:0]\}};
+  \node[box,right=12mm of mem] (dec) {\texttt{ecc\_dec}\\syndrome, correct\\single / double};
+  \draw[arr] ([xshift=-22mm]fsm.west) -- node[lbl,above]{req, we, addr, wdata} (fsm.west);
+  \draw[arr] (fsm) -- node[lbl,right]{wdata \,|\, corrected} (enc);
+  \draw[arr] (enc) -- node[lbl,above]{39} (mem);
+  \draw[arr] (mem) -- node[lbl,above]{rd\_word} (dec);
+  \draw[arr] (fsm.east) -| node[lbl,pos=0.25,above]{we, addr} ([xshift=-6mm]mem.north);
+  \draw[arr] (dec.south) -- ++(0,-5mm) -| node[lbl,pos=0.25,below]{corrected data re-encoded and written back} (enc.south);
+  \draw[arr] (dec.north) |- node[lbl,pos=0.75,above]{rdata, err\_single, err\_double, fault} ([yshift=3mm]fsm.east);
+\end{tikzpicture}

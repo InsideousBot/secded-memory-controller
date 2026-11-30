@@ -6,7 +6,8 @@
 \usepackage{amsmath,amssymb}
 \usepackage{siunitx}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,circuits.logic.US}
+\input{figs/circuits.tex}
 \usepackage{hyperref}
 \usepackage{url}
 \graphicspath{{figs/}}
@@ -201,24 +202,38 @@ data was fine); overall parity even with a non-zero syndrome means a double erro
 Two consequences follow. The position table is computed by a constant function in a SystemVerilog package, so
 changing \texttt{DATA\_W} regenerates the whole code; and the critical timing path of the chip runs through both
 blocks in series, because on a corrected read the controller re-encodes the corrected data in the same cycle
-that it decodes it, in order to write it back. Figure~\ref{fig:sch} shows the elaborated gate-level view of the
-decoder, and Figure~\ref{fig:schtop} the whole controller: one comparator and one XOR per data bit, fed by a shared syndrome and a shared parity, which is as
-small as the function gets.
+that it decodes it, in order to write it back. Figure~\ref{fig:enc} shows the code as the matrix the hardware implements and one of its XOR trees;
+Figure~\ref{fig:sch} shows the decoder: one comparator and one XOR per data bit, fed by a shared syndrome
+and a shared parity, which is as small as the function gets. Figure~\ref{fig:schtop} gives the controller's
+state machine, which is the whole of its sequential behaviour.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.5\linewidth]{sch_dec.png}
-\caption{Gate-level schematic of the decoder as elaborated by Yosys (drawn with netlistsvg). Each data bit has
-a comparator against its codeword position, an AND with the overall-parity error, and a correcting XOR.}
+\resizebox{\linewidth}{!}{\input{figs/hmatrix.tex}}\\[4pt]
+\resizebox{0.9\linewidth}{!}{\figEncTree}
+\caption{The encoder. Top: the parity-check matrix of the implemented Hamming(39,32) code, generated from the
+same position table the RTL uses; a filled dot in row \(P_j\) means that stored bit is in check bit \(j\)'s
+parity; the last row is the overall parity over all 39 bits. Bottom: each check bit is a balanced XOR tree
+over the bits marked in its row.}
+\label{fig:enc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{\figDecSlice}
+\caption{The decoder. The stored check bits are recomputed with an instance of the encoder and XORed with the
+received ones to form the syndrome \(s\); the parity of all 39 stored bits gives \(e\). Each data bit has one
+correction slice: a comparator of \(s\) against its codeword position, an AND with \(e\), and a correcting XOR.
+\texttt{single} is \(e\) itself; \texttt{double} is a non-zero syndrome with even parity.}
 \label{fig:sch}
 \end{figure}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\textwidth]{sch_top.png}
-\caption{Gate-level schematic of the controller as elaborated by Yosys: the memory read port, the registered
-word feeding the decoder block, the state register and flag flops, and the encoder on the write path with
-its input multiplexer between host data and corrected data.}
+\figFsm
+\caption{The controller's state machine. A write completes from IDLE in one cycle. A read spends one cycle in
+CHECK, where the decoded word, the flags and \texttt{ack} are registered, and a third cycle in WRITEBACK only
+when exactly one bit was corrected; the re-encoded word then overwrites the stored one, which is the scrub.}
 \label{fig:schtop}
 \end{figure*}
 
